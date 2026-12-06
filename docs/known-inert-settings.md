@@ -67,6 +67,7 @@
 | 背景 | 自定义背景图源列表 | 同上 |
 | 全局 | 预览文本（当前歌词/神文之诗/野芝麻） | 预览框改为真实播放页镜像（真实曲目/歌词/背景/透明状态），不再需要示例文本选择；整个选项与 `previewPlaceholderId` 字段一起移除 |
 | 凝彩 | 图层图片（Tempera 图像图层）上传 | 无上传通道（页面沙箱无法读取本地文件） |
+| 莫奈 / 漫游 | **「背景来源」整组**（封面 / 自定义图片 Segmented + 上传背景图 + 清空背景图 + 隐藏 file input） | 这两个面板复用的上游卡片（`MonetBackgroundSettingsCard` / `NomandBackgroundSettingsCard`）靠 `actions.customImage.onUpload` 传图，而注入页没有这条链路：`stubs/backgrounds.tsx` 不传该 handler，两个按钮恒 `disabled`；即便传了，数据层 `services/visualizerImageAsset` 也落在 `stubs/db.ts` 的空实现上（`getFromCache` 恒 `null`、`saveToCache` 恒无操作）。`uploaded-global` 那一档永远选不到图，所以整组按原则移除，构建期由 `vite.config.ts` 的 surgery 剥离。树里存着 `uploaded-global` 的旧值在 `App.tsx` 开窗时归一化回 `cover-derived`（与 `url` → `latent` 同一处）。**本地图片取色**是另一套（`model/localTheme.ts`，自己写 IndexedDB + FileReader），不受影响 |
 | 莫奈 | 人像来源「自定义」+ 人像图片上传 | 同上；保留「封面」来源 |
 | 群唱 | 自定义头像来源、头像上传、表情包上传 | 同上；保留 封面/内置头像/色块 与内置表情包 |
 

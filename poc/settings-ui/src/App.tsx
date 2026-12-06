@@ -410,6 +410,15 @@ const App: React.FC<AppProps> = ({ injected }) => {
         const mode = current.subtitle.subtitleContentMode;
         if (mode === 'romanization' || mode === 'both') current.setSubtitle({ subtitleContentMode: 'translation' });
         if ((current.backgroundMode as string) === 'url') current.setBackgroundMode('latent');
+        /* v0.6.0 后续：「背景来源」整组已从莫奈 / 漫游两张卡里移除（`vite.config.ts` 的 surgery），
+         * 因为注入页没有上传链路，`uploaded-global` 那一档永远选不到图。树里还存着它的旧值要归一化
+         * 回封面 —— 否则渲染器仍会按「用户上传的图」去取，而那张图根本不存在。
+         * 与上面 `url` → `latent` 同一个位置、同一个理由：读入时改一次，之后树里就是干净的值。 */
+        for (const mode of ['monet', 'nomand'] as const) {
+            const key = mode === 'monet' ? 'backgroundSource' : 'imageSource';
+            const tuning = current.backgroundTunings[mode] as Record<string, unknown>;
+            if (tuning[key] === 'uploaded-global') current.setBackgroundTuning(mode, { [key]: 'cover-derived' });
+        }
     }, []);
 
     /* 设置面板跟随**真正在画的那个**样式，而不是内置那一份。
