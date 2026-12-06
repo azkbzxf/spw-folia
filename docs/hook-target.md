@@ -10,6 +10,10 @@
 两个 hook 各有自己的 `HookHandle` 与失败路径，任一失效不影响另一个。下文先讲 更多 弹层，
 托盘 hook 见 §4。
 
+> **判据来源。** 本文所有「不许写死混淆名」的纪律，都来自 SPW 作者在创意工坊发的那篇
+> 【插件开发建议】关于插件调用 Hook API 时的反混淆。逐条存档在
+> [`workshop-guidance.md`](workshop-guidance.md)；本文是它在菜单/hook 侧的具体实现。
+
 ## 1. 为什么是 `hookMethod`，而不是 `appendContent`
 
 `appendContent` 在这套 R8 混淆的宿主上**不可行**。它的引擎先解析目标调用点，然后要求传入的

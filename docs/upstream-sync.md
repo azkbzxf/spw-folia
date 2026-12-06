@@ -486,7 +486,8 @@ SPW 是 R8 混淆构建，**每次版本构建都会重新生成混淆的类名�
 Linux 构建之间也不同。插件里任何写死的混淆标识符都会在下一次播放器更新时变成
 `ClassNotFoundException` / `NoSuchMethodException`。定位策略（分层解析、以结构而非名字为准）与
 菜单/hook 侧的完整说明在 [`docs/hook-target.md`](hook-target.md) 与
-[`docs/lessons.md`](lessons.md) §2；本节只讲**升级后怎么验证**。
+[`docs/lessons.md`](lessons.md) §2；**这些纪律的原始出处**（SPW 作者那篇反混淆建议的逐条存档）
+在 [`docs/workshop-guidance.md`](workshop-guidance.md)。本节只讲**升级后怎么验证**。
 
 播放队列模型由 `HostMemberResolver.kt` 解析，两条与名字无关的策略：
 

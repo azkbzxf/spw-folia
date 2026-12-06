@@ -167,7 +167,9 @@ python packaging/tools/assemble-release.py ^
 [原生宿主](docs/host-app.md) · [音频与时间轴](docs/audio-timeline.md) ·
 [设置 UI](docs/settings-ui-impl.md) · [透明窗口机制](docs/live-transparency.md) ·
 [Hook 机制](docs/hook-target.md) · [上游 Folia 同步](docs/upstream-sync.md) ·
-[开发陷阱与纪律](docs/lessons.md) · [Folia 复刻规格](docs/folia-spec/) ·
+[开发陷阱与纪律](docs/lessons.md) · [上游适配准则（反混淆建议存档）](docs/workshop-guidance.md) ·
+[反混淆合规审计](docs/obfuscation-audit.md) ·
+[Folia 复刻规格](docs/folia-spec/) ·
 [模组系统实现](docs/mod-system.md) · [打包发布](docs/release.md) · [许可](docs/licensing.md)
 
 ## 项目地址与反馈

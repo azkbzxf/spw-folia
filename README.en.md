@@ -195,7 +195,9 @@ For maintainers: [architecture](docs/architecture.md) · [protocol](docs/protoco
 [native host](docs/host-app.md) · [audio and timeline](docs/audio-timeline.md) ·
 [settings UI](docs/settings-ui-impl.md) · [transparency](docs/live-transparency.md) ·
 [hook mechanism](docs/hook-target.md) · [upstream Folia sync](docs/upstream-sync.md) ·
-[lessons and discipline](docs/lessons.md) · [Folia spec](docs/folia-spec/) ·
+[lessons and discipline](docs/lessons.md) · [host-integration rules](docs/workshop-guidance.md) ·
+[obfuscation audit](docs/obfuscation-audit.md) ·
+[Folia spec](docs/folia-spec/) ·
 [packaging & release](docs/release.md) · [licensing](docs/licensing.md)
 
 ## Project and feedback
