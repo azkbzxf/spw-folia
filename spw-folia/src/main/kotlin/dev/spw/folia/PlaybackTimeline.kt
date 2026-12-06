@@ -57,6 +57,10 @@ data class TimelineSnapshot(
  *    smoothly. Large residual (>800 ms): hard snap (external seek/rate change/track edit).
  *  - **Rate**: learned from consecutive updates (`Δposition / ΔwallTime`) with EMA smoothing;
  *    explicit [onPlaybackRateChanged] wins until the next learning cycle.
+ *  - **Stale pause callback (issue #16)**: while `playing = false`, [Config.selfHealConfirmations]
+ *    consecutive *plausible* position advances are treated as proof that the host is actually
+ *    playing, and the clock re-anchors into the playing state. See [observeAdvanceLocked] — this is
+ *    the only rule here that deliberately lets observation overrule a host callback.
  *  - All public methods are thread-safe and may be called from the Workshop callback thread while
  *    the render thread reads [currentTimeMs].
  *
@@ -65,6 +69,16 @@ data class TimelineSnapshot(
 class PlaybackTimeline(
     private val clockNanos: () -> Long = { System.nanoTime() },
     private val config: Config = Config(),
+    /**
+     * Notification that [Config.selfHealConfirmations] advancing packets overruled a stale
+     * 「not playing」 state (issue #16). The argument is the position just anchored.
+     *
+     * Kept as a plain `(Double) -> Unit` instead of a logger call on purpose: this file is the
+     * clean-room, stdlib-only timeline that also compiles and unit-tests outside the plugin (see
+     * `poc/audio`), so it must not grow a dependency on the plugin's logging or the Workshop API.
+     * Invoked **outside** the lock, so a caller may write a file or log without stalling the pump.
+     */
+    private val onSelfHeal: ((positionMs: Double) -> Unit)? = null,
 ) {
     data class Config(
         /** Fallback playback rate before any learning/observation. */
@@ -93,6 +107,47 @@ class PlaybackTimeline(
         /** Observed rate must be at least this far from 1.0 to be treated as a real rate change. */
         val rateNoOpBand: Double = 0.005,
         val residualHistory: Int = 128,
+
+        /**
+         * issue #16 自愈：需要连续多少**次增量**都「看起来在前进」，才允许把 `playing=false`
+         * 纠正成在播。取 2 意味着需要三包位置数据（第一包只当基线，后两包各给出一次增量）。
+         *
+         * 为什么是 2：一包不足以定论（宿主偶尔会重发同一位置、seek 刚落地、回调有抖动），而
+         * 1 Hz 下两包只多等约 2 秒 —— 用户能接受，且明显好过「永远停在阶梯」。取 1 会让一次
+         * 单包抖动就误判起播；取 3 以上则要等 3 秒以上才恢复，体验上开始像「没修」。
+         */
+        val selfHealConfirmations: Int = 2,
+        /**
+         * 一包位置数据算「在前进」所需的**最小增量**（毫秒）。
+         *
+         * 位置回调是 1 Hz 的，所以正常播放的增量在 1000 ms 上下。这里用 200 ms 而不是 0：
+         * 位置**保持不变**（暂停、缓冲、seek 后停在原地）时增量是 0，绝不能算作前进。
+         */
+        val advanceMinDeltaMs: Double = 200.0,
+        /**
+         * 一包位置数据算「在前进」允许的**最大增量**（毫秒）。
+         *
+         * 上界防的是「跳变被当成播放」：拖动进度条、切歌、宿主重发远处位置都会产生远超 1 Hz
+         * 的增量。5000 ms 给 1 Hz 回调留出足够余量（宿主的更新循环偶尔会慢一拍），同时把
+         * 「跳到 30 秒之后」这类真实跳变排除在自愈证据之外 —— 那种情况交给既有的漂移/seek 逻辑。
+         */
+        val advanceMaxDeltaMs: Double = 5000.0,
+        /**
+         * 用户主动暂停后，**忽略位置前进证据**的窗口（毫秒）。
+         *
+         * 这是「保留暂停语义」的核心：真实 `onIsPlayingChanged(false)` 之后，宿主可能还有一两包
+         * 已经排队的旧位置数据（回调与位置是两条独立通道），它们的增量看起来完全像播放。在这个
+         * 窗口内不采信前进证据，窗口外才允许自愈 —— 于是「用户真暂停、位置不动」永远不会被
+         * 翻成在播，而「宿主谎报 paused、位置一直涨」在窗口结束后仍能自愈。
+         *
+         * 窗口只在**真正的 true→false 跳变**上开启（见 [onIsPlayingChanged]）：状态本来就是 false
+         * 时的重复 false 是零信息声明，若也开窗口，一条宿主反复重播的旧状态就能无限期压住自愈。
+         *
+         * 3000 ms 对应 issue #16 日志里「启用约 3 s 后宿主补发陈旧 false 回调」的量级：窗口要
+         * 短到用户手动暂停后再继续播放（那会带来真实的 true 回调，直接清掉窗口）不受影响，又要
+         * 长到能盖住宿主那批迟到的位置包。
+         */
+        val pauseGraceMs: Long = 3000,
     )
 
     /** Cumulative diagnostics; useful for tests and for the plugin's debug panel. */
@@ -106,6 +161,13 @@ class PlaybackTimeline(
         val rateObservations: Long,
         val rateChanges: Long,
         val staleUpdatesIgnored: Long,
+        /**
+         * issue #16：有多少次「宿主说没播、但位置连续前进」被自愈纠正成在播。
+         *
+         * 这是验证修复是否真的生效的**唯一可观测判据**（真机日志里应看到该值从 0 变成 1，
+         * 并伴随 `state -> helper: ... playing=true`，且**不需要**用户暂停再播放）。
+         */
+        val selfHeals: Long,
         val meanAbsResidualMs: Double,
         val p95AbsResidualMs: Double,
         val maxAbsResidualMs: Double,
@@ -146,6 +208,26 @@ class PlaybackTimeline(
      */
     private var pendingInitialPlaying = false
 
+    /**
+     * issue #16 自愈的证据链：连续多少包位置数据「看起来在前进」，以及用于算增量的上一包。
+     *
+     * 与 [pendingInitialPlaying] 互补而不是重复：pending 是「宿主**主动说**在播」（查询答案），
+     * 只在 `isPlaying()` 可用的宿主上存在；这条是「宿主**实际在动**」（观测事实），对宿主版本、
+     * 回调顺序都不敏感 —— 正是 issue #16 里唯一可靠的信号。
+     */
+    private var advanceStreak = 0
+    private var lastAdvancePosMs = Double.NaN
+    private var lastAdvanceNanos = 0L
+
+    /**
+     * 最近一次**真实** `onIsPlayingChanged(false)` 的时刻（[NO_PAUSE_CALLBACK] = 还没收到过）。
+     *
+     * 暂停语义靠它守住：回调之后 [Config.pauseGraceMs] 内一律不采信「位置在前进」，因为宿主可能
+     * 还有一两包在暂停前排队的旧位置数据，它们的增量与真实播放无法区分。窗口外仍允许自愈 ——
+     * 见 [observeAdvanceLocked] 的 KDoc。
+     */
+    private var pauseCallbackNanos = NO_PAUSE_CALLBACK
+
     private val residuals = ArrayDeque<Double>()
     private var updates = 0L
     private var seeks = 0L
@@ -156,6 +238,7 @@ class PlaybackTimeline(
     private var rateObservations = 0L
     private var rateChanges = 0L
     private var staleUpdatesIgnored = 0L
+    private var selfHeals = 0L
     private var lastResidualMs = 0.0
 
     // ---------------------------------------------------------------- inputs
@@ -164,6 +247,7 @@ class PlaybackTimeline(
     fun onPositionUpdated(positionMs: Long) {
         val now = clockNanos()
         val pos = positionMs.toDouble()
+        var selfHealedAt: Double? = null
         synchronized(lock) {
             updates++
             val target = pendingSeekTargetMs
@@ -228,9 +312,16 @@ class PlaybackTimeline(
                 playing = true
                 if (durationMs > 0 && pos < durationMs - 250.0) ended = false
                 resetRateSpan()
+            } else {
+                // issue #16 自愈：宿主「说不播」但「位置一直在涨」时，以观测事实为准。
+                // 这里同样遵循「先 reanchor 再翻 playing」—— 上面的 `!playing` 分支已经把锚点
+                // 精确设成 pos，翻状态后不会从旧锚点起跳。
+                if (observeAdvanceLocked(pos, now)) selfHealedAt = pos
             }
             rememberUpdate(pos, now)
         }
+        // 回调在锁外触发：调用方可能写日志/落盘，不能让它卡住 100 ms 的 state 泵或渲染线程。
+        selfHealedAt?.let { onSelfHeal?.invoke(it) }
     }
 
     /** Called from `PlaybackExtensionPoint.onIsPlayingChanged`. */
@@ -241,6 +332,27 @@ class PlaybackTimeline(
              * 回调比我们的初始化查询更新，必须以它为准（否则 pending 会在下一包位置数据里
              * 把状态又翻回 true）。 */
             pendingInitialPlaying = false
+            /* issue #16：**零信息的回调必须真的零影响**。
+             *
+             * 只有「真正改变状态」的那条回调才动暂停窗口和自愈证据：
+             *  - `true`：清窗口、清证据（明确在播，不需要自愈）；
+             *  - 真正的 true→false 跳变：开窗口、清证据（用户可能刚按了暂停）。
+             *
+             * 「`playing` 本来就是 false 时又来一条 false」不改变任何状态，多半是宿主在插件重新
+             * 启用时重播自己缓存的旧状态（issue #16 日志里的 `callback playing first: false` 就落在
+             * 位置回调已经跑了几百次之后）。如果它也开窗口，一条每几秒重播一次的旧状态就能把窗口
+             * 无限续上、自愈永远等不到机会；如果它清证据，连续前进的证据链同样永远攒不够。两种写法
+             * 都会让 issue 原样复发，所以这里对它**什么都不做**。
+             *
+             * 代价：用户暂停时宿主若恰好重播一条 false，窗口不会开，自愈可能比预期早 2 包生效。
+             * 但用户真暂停时位置不动，位置判定（[observeAdvanceLocked] 规则 2）本身就挡住了。 */
+            if (isPlaying) {
+                pauseCallbackNanos = NO_PAUSE_CALLBACK
+                advanceStreak = 0
+            } else if (playing) {
+                pauseCallbackNanos = now
+                advanceStreak = 0
+            }
             if (isPlaying == playing) return
             if (isPlaying) {
                 // Resume from wherever the frozen clock was.
@@ -267,6 +379,10 @@ class PlaybackTimeline(
         val now = clockNanos()
         synchronized(lock) {
             if (playing) return
+            /* 「宿主说在播」也是一条与暂停回调互斥的证据：查询答案与随后的陈旧 false 回调
+             * （issue #16 的真实时序）之间，暂停窗口不应该被我们自己刚拿到的答案挡住。 */
+            pauseCallbackNanos = NO_PAUSE_CALLBACK
+            clearAdvanceEvidence()
             if (lastUpdatePosMs.isNaN()) {
                 // 没有位置锚点：只记待定，等 onPositionUpdated 一起锚定（见 pendingInitialPlaying）。
                 pendingInitialPlaying = true
@@ -284,6 +400,10 @@ class PlaybackTimeline(
     fun onStateChanged(state: PlaybackState) {
         val now = clockNanos()
         synchronized(lock) {
+            /* 状态机上的每一次跳变都会让「位置在前进」失去意义：IDLE 归零、ENDED 停在结尾、
+             * BUFFERING/READY 是宿主自己的节流。证据链一律清空，避免跨越状态边界把两包无关的
+             * 位置拼成一次「前进」（issue #16 自愈只认连续、同一次播放内的前进）。 */
+            clearAdvanceEvidence()
             when (state) {
                 PlaybackState.IDLE -> {
                     clearPendingSeek()
@@ -327,6 +447,9 @@ class PlaybackTimeline(
             ended = false
             reanchor(target, now)
             resetRateSpan()
+            /* 拖动进度条本身就会让位置「跳一大步」，那不是播放证据；而且 seek 期间用户常常是
+             * 暂停状态（拖到目标处再松手播放）。清空证据链，让自愈只建立在 seek 之后连续的前进上。 */
+            clearAdvanceEvidence()
         }
     }
 
@@ -390,6 +513,7 @@ class PlaybackTimeline(
             rateObservations = rateObservations,
             rateChanges = rateChanges,
             staleUpdatesIgnored = staleUpdatesIgnored,
+            selfHeals = selfHeals,
             meanAbsResidualMs = if (abs.isEmpty()) 0.0 else abs.average(),
             p95AbsResidualMs = if (sorted.isEmpty()) 0.0 else sorted[Math.min(sorted.size - 1, (sorted.size * 95) / 100)],
             maxAbsResidualMs = if (sorted.isEmpty()) 0.0 else sorted.last(),
@@ -415,10 +539,12 @@ class PlaybackTimeline(
             lastUpdateWasPlaying = false
             pendingInitialPlaying = false
             clearPendingSeek()
+            clearAdvanceEvidence()
+            pauseCallbackNanos = NO_PAUSE_CALLBACK
             residuals.clear()
             updates = 0; seeks = 0; seeksAcked = 0; seeksTimedOut = 0
             hardSnaps = 0; softCorrections = 0; rateObservations = 0; rateChanges = 0
-            staleUpdatesIgnored = 0; lastResidualMs = 0.0
+            staleUpdatesIgnored = 0; selfHeals = 0; lastResidualMs = 0.0
         }
     }
 
@@ -461,6 +587,98 @@ class PlaybackTimeline(
         pendingSeekTargetMs = Double.NaN
         pendingSeekOldPosMs = Double.NaN
         pendingSeekDeadlineNanos = 0L
+    }
+
+    /** 丢掉「位置在前进」的证据链。任何状态跳变/seek/重置都会让旧证据失去意义。 */
+    private fun clearAdvanceEvidence() {
+        advanceStreak = 0
+        lastAdvancePosMs = Double.NaN
+        lastAdvanceNanos = 0L
+    }
+
+    /**
+     * issue #16 自愈：在 `playing = false` 时用**观测事实**判断宿主其实在播，并原地起播。
+     *
+     * ## 为什么需要它
+     *
+     * 插件重新启用时，宿主可能先给一个正确的 `isPlaying() = true`，几秒后再补发一条**陈旧**的
+     * `onIsPlayingChanged(false)`（issue #16 日志：位置回调已跑了几百次，`callback playing first`
+     * 却是 false）。按「回调优先」的直觉实现，那条陈旧 false 会把状态打回暂停，页面映射成
+     * `PAUSED`、停止外推，于是又只剩 1 Hz 位置回调的阶梯 —— 这正是 v0.6.0 没修好的原因。
+     *
+     * 任何「回调 vs 查询谁先到」的仲裁都会在这条时序上出错，因为**两条通道本身没有顺序保证**。
+     * 唯一与顺序无关的信号是位置本身：用户说在播的曲目，位置在涨；暂停的曲目，位置不动。
+     *
+     * ## 判定规则（三条同时满足才自愈）
+     *
+     *  1. 当前 `!playing && !buffering && !ended`，且没有在途 seek —— 别的状态不归这里管；
+     *  2. 这一包位置相对**上一包**的增量落在 [Config.advanceMinDeltaMs]..[Config.advanceMaxDeltaMs]：
+     *     下界排除「位置不动」（暂停/缓冲），上界排除「跳变」（拖进度条/切歌）；
+     *  3. 连续 [Config.selfHealConfirmations] 包都满足 1–2。
+     *
+     * ## 暂停语义怎么保住（关键）
+     *
+     * 自愈**不是无条件**的：最近一次真实 `onIsPlayingChanged(false)` 之后 [Config.pauseGraceMs]
+     * 内，前进证据一律丢弃（[pauseCallbackNanos]）。用户真暂停时位置本来就不动，规则 2 已经
+     * 挡住；这段窗口额外挡住「宿主还有一两包暂停前排队的旧位置数据」——它们的增量与真实播放
+     * 无法区分。窗口过后仍允许自愈，因为**用户暂停后位置不会继续涨**，而宿主谎报 paused 时
+     * 位置会一直涨。两个条件互斥，所以「真暂停」永远不会被翻回在播。
+     *
+     * 反过来说，用户暂停后再点播放会带来一条真实的 `onIsPlayingChanged(true)`，它清掉暂停窗口，
+     * 于是正常的起播走回调路径，不依赖自愈。
+     *
+     * 调用方已持有 [lock]，且**已经 reanchor 到本包位置**，所以翻状态后是从权威位置起播。
+     *
+     * @return true 表示本包完成了自愈（调用方据此在锁外发通知）。
+     */
+    private fun observeAdvanceLocked(pos: Double, now: Long): Boolean {
+        if (playing || buffering || ended) {
+            // 已经在播（或处于不该自愈的状态）：不积累证据，避免状态切换时把旧包算进来。
+            clearAdvanceEvidence()
+            return false
+        }
+        val pausedAt = pauseCallbackNanos
+        if (pausedAt != NO_PAUSE_CALLBACK && now - pausedAt < config.pauseGraceMs * 1_000_000L) {
+            /* 刚收到真实暂停：窗口内不采信前进（见 KDoc）。
+             *
+             * 仍然更新基线（但不累积 streak）：窗口一过，下一包就能立刻和窗口内最后一包比较，
+             * 不必再白等一包。基线本身是「暂停期间的位置」，不会让窗口外的判定变松。 */
+            advanceStreak = 0
+            lastAdvancePosMs = pos
+            lastAdvanceNanos = now
+            return false
+        }
+        val previous = lastAdvancePosMs
+        val previousNanos = lastAdvanceNanos
+        lastAdvancePosMs = pos
+        lastAdvanceNanos = now
+        if (previous.isNaN()) {
+            advanceStreak = 0
+            return false
+        }
+        val delta = pos - previous
+        val spanMs = (now - previousNanos) / 1_000_000.0
+        // 跨度也要像 1 Hz 回调：太短是重复包，太长说明中间断更过（回调丢了/插件刚启用），
+        // 那一包的增量不能代表「连续前进」。
+        val plausibleSpan = spanMs >= config.rateMinSpanMs && spanMs <= config.rateMaxSpanMs
+        if (!plausibleSpan || delta < config.advanceMinDeltaMs || delta > config.advanceMaxDeltaMs) {
+            advanceStreak = 0
+            return false
+        }
+        advanceStreak++
+        if (advanceStreak < config.selfHealConfirmations) return false
+
+        // 观测到连续前进：宿主其实在播，回调说的是陈旧的。锚点已由调用方设成 pos。
+        advanceStreak = 0
+        lastAdvancePosMs = Double.NaN
+        lastAdvanceNanos = 0L
+        selfHeals++
+        playing = true
+        if (durationMs > 0 && pos < durationMs - 250.0) ended = false
+        /* 证据链不能留着：起播后 learnRate 需要一对「都在播」的样本，否则第一包会被当成
+         * 变速样本（跨度来自暂停期，Δpos/Δwall 完全错误）。 */
+        resetRateSpan()
+        return true
     }
 
     private fun clampToTrack(positionMs: Double): Double {
@@ -509,6 +727,16 @@ class PlaybackTimeline(
         lastUpdatePosMs = pos
         lastUpdateNanos = now
         lastUpdateWasPlaying = playing && !buffering && !ended
+    }
+
+    private companion object {
+        /**
+         * [pauseCallbackNanos] 的「从未收到过暂停回调」哨兵值。
+         *
+         * 不能用 0：假时钟在测试里从 1e9 ns 起步，但真实 `System.nanoTime()` 的起点任意，
+         * 用一个不可能与「当前时刻」比较的极值才能保证「还没暂停过」这个语义不依赖时钟原点。
+         */
+        const val NO_PAUSE_CALLBACK = Long.MIN_VALUE
     }
 }
 

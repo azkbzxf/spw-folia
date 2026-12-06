@@ -35,7 +35,21 @@ import java.util.concurrent.atomic.AtomicReference
 @Extension
 class FoliaPlaybackExtension : PlaybackExtensionPoint {
 
-    private val controller = TimelineController()
+    /**
+     * issue #16（第二轮）：时间线自己会从「位置连续前进」推断出宿主其实在播，把陈旧的
+     * `onIsPlayingChanged(false)` 纠正回来。这里只负责把那次纠正写进日志 —— 它是用户报告里
+     * 唯一能证明修复真的生效的证据行，没有它只能靠「感觉流畅了」判断。
+     */
+    private val controller = TimelineController(
+        PlaybackTimeline(
+            onSelfHeal = { positionMs ->
+                FoliaPlugin.logStatic(
+                    "playing self-healed from position: pos=${positionMs.toLong()} " +
+                        "(host kept reporting paused while the position advanced; issue #16)"
+                )
+            }
+        )
+    )
 
     @Volatile private var mediaItem: MediaItem? = null
     @Volatile private var coverDataUrl: String? = null
