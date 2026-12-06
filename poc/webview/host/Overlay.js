@@ -13,8 +13,8 @@
   if (window.__SPW_FOLIA_OVERLAY__) return;
 
   var MODES = [
-    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'classic', 'cadenza', 'partita',
-    'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still'
+    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'metaphor', 'classic', 'cadenza',
+    'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still'
   ];
 
   function el(tag, style, text) {
@@ -85,7 +85,14 @@
   }
 
   function cfg() {
-    return (window.__SPW_FOLIA__ && window.__SPW_FOLIA__.getLastConfig()) || null;
+    // Shim exposes `lastConfig`; older copies of this file called `getLastConfig`, which never
+    // existed — the mismatch threw inside `push()` every time the placeholder HUD tried to switch a
+    // style, so the HUD's buttons were dead (found while upgrading to 0.7.29). Accept both names so a
+    // shim from either side of that rename keeps working.
+    var bridge = window.__SPW_FOLIA__;
+    if (!bridge) return null;
+    var read = bridge.lastConfig || bridge.getLastConfig;
+    return (typeof read === 'function' ? read.call(bridge) : null) || null;
   }
 
   function push(patch) {

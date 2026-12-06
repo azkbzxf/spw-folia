@@ -88,6 +88,16 @@ export interface ModCatalogEntry {
     previewUrl: string | null;
     /** 能不能显示「安装」：只有**校验信息齐全**（url + sha256 + fileName）才可以。 */
     canInstall: boolean;
+    /**
+     * catalog 给这条模组打的分类 id（`visualizer` / `lyrics` / `playback` / …）；认不出是 null。
+     *
+     * **实测（2026-12-05，catalog `version: 3`，100 条）**：每条都有 `category`，顶层还带一份
+     * `categories`（id + `label.zh-CN`/`label.en`）。市场工商城的分类是上游维护者写好的，比描述文本
+     * 可靠得多 —— 上一版按描述猜「是不是歌词样式」实测会漏（`stardrift` 描述里没关键词）也会误收
+     * （`transparent-mov-export` 只是导出工具）。本插件只显示 `visualizer` 一类，见
+     * [SUPPORTED_MOD_CATEGORIES]。
+     */
+    category: string | null;
     /** 附加诊断，供卡片上的小字用（`channel` / `experimental` / `hasClient`）。 */
     channel: string | null;
     hasClient: boolean;
@@ -106,6 +116,8 @@ export interface ModCatalogEntry {
      * 就当作没给 —— 一个 `javascript:` 或相对路径绝不能进浏览器启动器。
      */
     sourceUrl: string | null;
+    /** 作者给的反馈/issue 地址（catalog 的 `bugs`）；null = 没给。同 [sourceUrl] 的 scheme 纪律。 */
+    bugsUrl: string | null;
 }
 
 export interface ModCatalog {
@@ -117,6 +129,20 @@ export interface ModCatalog {
     entries: ModCatalogEntry[];
     /** 解析时被丢弃的条目数（缺 id/name，或不是对象），供「部分失败」提示用。 */
     dropped: number;
+    /**
+     * 顶层 `categories`：上游给每个分类写好的中英文标签。
+     *
+     * 商城的侧栏按它分组、详情页拿它显示「歌词动画」那一行。**用它而不是本地硬编码标签**：
+     * 上游加/改分类时这里自动跟上，也不会出现同一个分类在中英两种界面里叫两个名字。
+     * 空数组表示 catalog 没给（老版本），此时调用方回落到 id 本身。
+     */
+    categories: ModCatalogCategory[];
+}
+
+/** catalog 的一个分类：`{ id, label: { 'zh-CN', en } }`。 */
+export interface ModCatalogCategory {
+    id: string;
+    label: { zh: string; en: string };
 }
 
 const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -207,13 +233,18 @@ const normalizeEntry = (raw: unknown, base: string): ModCatalogEntry | null => {
         previewUrl: absoluteCatalogUrl(preview.url, base),
         // 缺一不可：下载地址、校验值、文件名。缺 sha256 就不给安装按钮（我们要求校验）。
         canInstall: !!(downloadUrl && downloadSha256 && downloadFileName),
+        category: strOrNull(source.category),
         channel: strOrNull(source.channel),
         hasClient: source.hasClient === true,
         experimental,
         marketUrl: modMarketEntryUrl(id),
         // `source` 只在社区/Beta 条目上出现，而且是绝对 https 仓库地址。只有 http(s) 才认：
         // 这个值会被交给宿主的浏览器启动器（`openUrl`），别的 scheme 一律当没给。
-        sourceUrl: /^https?:\/\//i.test(str(source.source)) ? str(source.source) : null,
+        /* `repository` 是 catalog v3 起的正式字段（`source` 是它的旧别名，两者目前同值）；
+         * 实测 100 条里 93 条有，所以两个都读。`bugs` 是作者给的反馈地址，上游详情页把它放在
+         * 「报告问题」那一行（`ModDetailPane` 的 `feedback.url`），这里一并带出来。 */
+        sourceUrl: firstHttpUrl(source.repository, source.source) ?? null,
+        bugsUrl: firstHttpUrl(source.bugs) ?? null,
     };
 };
 
@@ -263,7 +294,49 @@ export const parseModCatalog = (raw: unknown, base: string = MOD_CATALOG_URL): M
         commit: strOrNull(source.commit),
         entries,
         dropped,
+        categories: normalizeCategories(source.categories),
     };
+};
+
+/**
+ * 取第一个「能安全交给浏览器启动器」的 http(s) 地址，没有就 null。
+ *
+ * 这条判断不是形式主义：这些值会被交给宿主的 `openExternalUrl`，一个 `javascript:` 或相对路径
+ * 混进来就是一次任意代码执行/导航错页。认不出就当没给。
+ */
+const firstHttpUrl = (...values: unknown[]): string | null => {
+    for (const value of values) {
+        const text = str(value);
+        if (/^https?:\/\//i.test(text)) return text;
+    }
+    return null;
+};
+
+/**
+ * 顶层 `categories` → [{ id, label: { zh, en } }]，丢掉认不出的项。
+ *
+ * 上游的形状是 `label: { 'zh-CN': …, en: … }`（键里带连字符，所以只能按字面取，不能 `label.zhCN`）。
+ * 缺 `id` 的分类无法分组，丢掉；缺标签的用 id 顶上，总比在界面上显示空白好。
+ * 顺序**按上游给的顺序保留** —— 那是维护者排的，不是字母序。
+ */
+const normalizeCategories = (raw: unknown): ModCatalogCategory[] => {
+    if (!Array.isArray(raw)) return [];
+    const out: ModCatalogCategory[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+        if (!item || typeof item !== 'object') continue;
+        const source = item as Record<string, unknown>;
+        const id = str(source.id);
+        if (id === '' || seen.has(id)) continue;
+        const label = (source.label && typeof source.label === 'object')
+            ? source.label as Record<string, unknown>
+            : {};
+        const zh = str(label['zh-CN']) || str(label.zh) || id;
+        const en = str(label.en) || id;
+        seen.add(id);
+        out.push({ id, label: { zh, en } });
+    }
+    return out;
 };
 
 /** 按 origin 分组（顺序固定 official → community → beta，空组也返回，调用方自己判空）。 */
@@ -282,6 +355,154 @@ export const filterCatalog = (entries: readonly ModCatalogEntry[], query: string
         || entry.author.toLocaleLowerCase().includes(needle)
         || entry.id.toLocaleLowerCase().includes(needle)
         || entry.description.toLocaleLowerCase().includes(needle));
+};
+
+/* ------------------------------------------------------------------------------------------ */
+/* 「只显示本插件支持的类目」—— 按上游 catalog 的分类过滤                                          */
+/* ------------------------------------------------------------------------------------------ */
+
+/**
+ * 本插件支持、因而在商城里显示的 catalog 分类 id。
+ *
+ * **上游已经分好类了**：`catalog.json` 顶层有 `categories`（id + `label.zh-CN`/`label.en`），每条模组
+ * 带 `category`。实测 2026-12-05（`version: 3`，100 条）分布是
+ * `visualizer` 41、`lyrics` 12、`interface` 10、`playback` 7、`background` 7、`system` 7、
+ * `sample` 4、`data` 4、`ai` 3、`other` 3、`audio` 2。
+ *
+ * 只取 `visualizer`（上游标签「歌词动画」/「Lyric visualizers」）：本插件目前适配的扩展点就是
+ * `folium.registries.visualizers`，装好的模组会出现在「歌词样式」货架上。**别的类目一律不显示** ——
+ * 用户的原话是「只显示支持的歌词样式，其他模组不显示」。
+ *
+ * 为什么不按 `permissions` 里的 `visualizer.mode` 或 `tags: ['visualizer']` 过滤：那两个信号是
+ * 「用了什么能力」，不是「这是什么模组」。实测 `lyric-ai-director-plus`（ai）、`bili-mv-window`
+ * 与 `video-background`（background）都带 `visualizer` 标签却不是歌词样式模组，按它们过滤会把
+ * AI 导演和视频背景混进货架；而 `visualizer` 类 41 条里只有 1 条声明了 `visualizer.mode`
+ * （其余走 `visualizers.register` 注册表，不声明权限）。分类 id 才是唯一对齐「用户想看到什么」的信号。
+ */
+export const SUPPORTED_MOD_CATEGORIES: readonly string[] = ['visualizer'];
+
+/**
+ * 这条 catalog 条目该不该出现在商城里。
+ *
+ * 分类缺失（`category` 为 null：老版 catalog 或上游漏字段）时**保留**，宁可多显示一条也不静默吞掉：
+ * 吞掉的后果是用户找不到他要的模组却不知道原因，而多显示一条只是他自己点进去发现没用。
+ * 已安装的模组不受此过滤影响（`ModMarketPanel` 的「已安装」区块独立渲染），所以装了的东西不会消失。
+ */
+export const isSupportedCategory = (entry: Pick<ModCatalogEntry, 'category'>): boolean =>
+    entry.category === null || SUPPORTED_MOD_CATEGORIES.includes(entry.category);
+
+/* ------------------------------------------------------------------------------------------ */
+/* 版本兼容：catalog 的 `folia` 区间 vs 本插件内嵌的上游版本                                        */
+/* ------------------------------------------------------------------------------------------ */
+
+/**
+ * 本插件内嵌的上游 Folia 版本。
+ *
+ * 两个来源，按顺序：
+ *  1. `window.__SPW_FOLIA_MODS__.host.folia` —— Shim 的模组激活器发布的那份。**只有播放页有**；
+ *  2. `/mod-host.json` 的 `folia` 字段 —— 同源静态文件，由 `stage-web.mjs` 从上游
+ *     `package.json` 写进去。**市场小窗只走这条**：那个页面刻意不加载播放器、也不跑模组激活器
+ *     （`__SPW_FOLIA_MARKET_ONLY__`），所以全局变量在那里永远是 undefined。
+ *
+ * 读不到就返回 null，调用方**必须**把 null 当成「不知道」，不要当成「不兼容」：在 `dev.html`
+ * 里它本来就该是 null，那时候把所有模组灰掉是错的。
+ *
+ * 为什么必须做这件事（实测 2026-12-05，真 catalog）：`visualizer` 类 41 条里，28 条要求
+ * `>=0.8.0`（22 个 `lizi-*` 系列 + `wave-light` / `room` / `wenflash` / `sweet-lyrics` /
+ * `visualizer-kinetic` / `visualizer-prompt`），还有 5 条带 `<0.8.0` 上限。内嵌 0.7.29 时
+ * **只有 7 条能装且能用**。只按 category 过滤会让用户装下一堆在这棵树上根本不生效的模组 ——
+ * 而「装了没效果」正是这个商城最该避免的失败。
+ */
+const globalFoliaVersion = (): string | null => {
+    if (typeof window === 'undefined') return null;
+    const host = window as Window & { __SPW_FOLIA_MODS__?: { host?: { folia?: unknown } } };
+    const value = host.__SPW_FOLIA_MODS__?.host?.folia;
+    return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+};
+
+/** 模块级缓存：`/mod-host.json` 一个页面生命周期只取一次（它跟着发布走，不会中途变）。 */
+let embeddedVersionCache: string | null = null;
+
+export const embeddedFoliaVersion = (): string | null => globalFoliaVersion() ?? embeddedVersionCache;
+
+/**
+ * 取一次 `/mod-host.json` 的 `folia`，填进 [embeddedFoliaVersion] 的缓存。
+ *
+ * 返回解析到的版本（可能 null）。**绝不抛** —— 拿不到版本只意味着「不做版本判断」，
+ * 页面照样要能把商城画出来。市场小窗在挂载时调这个；播放页通常已经有全局变量，调了也无害。
+ */
+export const loadEmbeddedFoliaVersion = async (): Promise<string | null> => {
+    const fromGlobal = globalFoliaVersion();
+    if (fromGlobal !== null) {
+        embeddedVersionCache = fromGlobal;
+        return fromGlobal;
+    }
+    if (embeddedVersionCache !== null) return embeddedVersionCache;
+    try {
+        const response = await fetch('/mod-host.json', { cache: 'no-cache' });
+        if (!response.ok) return null;
+        const json: unknown = await response.json();
+        if (!json || typeof json !== 'object') return null;
+        const value = (json as Record<string, unknown>).folia;
+        if (typeof value !== 'string' || value.trim() === '') return null;
+        embeddedVersionCache = value.trim();
+        return embeddedVersionCache;
+    } catch {
+        return null;
+    }
+};
+
+/** 只给探针/单测用：清掉版本缓存。 */
+export const resetEmbeddedFoliaVersion = (): void => {
+    embeddedVersionCache = null;
+};
+
+/** 只认 `X.Y.Z` 前缀（`0.8.2`、`0.8.2-beta1` 都算 `[0,8,2]`）；认不出返回 null。 */
+const parseSemver = (text: string | null | undefined): [number, number, number] | null => {
+    if (typeof text !== 'string') return null;
+    const match = /^\s*(\d+)\.(\d+)\.(\d+)/.exec(text);
+    if (!match) return null;
+    return [Number(match[1]), Number(match[2]), Number(match[3])];
+};
+
+const compareSemver = (a: readonly number[], b: readonly number[]): number =>
+    (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
+
+/**
+ * `>=0.8.0 <1.0.0` 这种 catalog 区间是否接受 [version]。
+ *
+ * 只实现 catalog 里实际出现的两种约束：`>=`/`>` 与 `<`/`<=`。**不认识的写法一律放行** —— 这是
+ * 刻意的：这个函数只用来把「确定装不上」的模组灰掉，一个没见过的运算符不应该让用户看不到模组。
+ */
+export const satisfiesFoliaRange = (range: string | null, version: [number, number, number] | null): boolean => {
+    if (range === null || range.trim() === '' || version === null) return true;
+    const bounds = range.matchAll(/(>=|<=|>|<)\s*(\d+\.\d+\.\d+)/g);
+    for (const [, op, raw] of bounds) {
+        const target = parseSemver(raw);
+        if (!target) continue;
+        const diff = compareSemver(version, target);
+        const ok = op === '>=' ? diff >= 0
+            : op === '>' ? diff > 0
+                : op === '<=' ? diff <= 0
+                    : diff < 0;
+        if (!ok) return false;
+    }
+    return true;
+};
+
+/**
+ * 这条模组能不能在本插件内嵌的 Folia 上生效：`true` 能、`false` 明确不能、`null` 不知道。
+ *
+ * 返回 `null` 的两种情形（都不该因此隐藏或灰掉模组）：catalog 没给区间，或者页面读不到内嵌版本。
+ */
+export const isFoliaCompatible = (
+    entry: Pick<ModCatalogEntry, 'foliaRange'>,
+    embedded: string | null = embeddedFoliaVersion(),
+): boolean | null => {
+    if (entry.foliaRange === null || entry.foliaRange.trim() === '') return null;
+    const version = parseSemver(embedded);
+    if (version === null) return null;
+    return satisfiesFoliaRange(entry.foliaRange, version);
 };
 
 /** 包大小的人类可读形式（市场卡片上就这一处格式化）。 */

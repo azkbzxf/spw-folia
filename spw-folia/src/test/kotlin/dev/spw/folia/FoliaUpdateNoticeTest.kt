@@ -65,21 +65,51 @@ class FoliaUpdateNoticeTest {
         )
     }
 
-    // ------------------------------------------------------------ 2. never fires again ----
+    // ------------------------------------------------------------ 2. once per major ----
 
     /**
-     * The important one for the future: the code ships forever, so every later version must stay
-     * silent even though the check runs on every start.
+     * 用户要求：「每次的大版本更新的提示（只显示一次）」。
+     *
+     * 「大版本」= `X.Y.0` 的 `X.Y`。补丁版（0.6.1、0.6.2）不再弹 —— 一周三个补丁版每个都弹就是噪音，
+     * 这正是 v0.3.2 (issue #9) 删掉那条启动提示的原因。
      */
     @Test
-    fun `never shows for any version other than the notice version`() {
-        val laterVersions = listOf("0.5.1", "0.5.2", "0.6.0", "1.0.0", "0.4.20")
-        for (version in laterVersions) {
+    fun `every major version shows it once`() {
+        assertTrue("0.6.0 is a new major version", FoliaUpdateNotice.shouldShow("0.6.0", "0.5.0"))
+        assertTrue("1.0.0 too", FoliaUpdateNotice.shouldShow("1.0.0", "0.6.0"))
+        assertFalse("but not twice on the same major", FoliaUpdateNotice.shouldShow("0.6.0", "0.6.0"))
+    }
+
+    /** Patch releases within the same major must stay silent. */
+    @Test
+    fun `patch releases within a major stay silent`() {
+        for (patch in listOf("0.6.1", "0.6.2", "0.6.9")) {
             assertFalse(
-                "$version must stay silent — otherwise issue #9 (start-up toast noise) is back",
-                FoliaUpdateNotice.shouldShow(pluginVersion = version, noticedVersion = null),
+                "$patch must not pop the notice again — only a new X.Y does",
+                FoliaUpdateNotice.shouldShow(patch, "0.6.0"),
             )
         }
+    }
+
+    /** A marker written for a patch version still counts as "this major was seen". */
+    @Test
+    fun `a patch-version marker still suppresses its own major`() {
+        assertFalse(
+            "0.6.1 already told the user about 0.6",
+            FoliaUpdateNotice.shouldShow("0.6.2", "0.6.1"),
+        )
+    }
+
+    /** `majorOf` is the whole comparison; pin its edges. */
+    @Test
+    fun `majorOf reads major and minor only`() {
+        assertEquals("0.6", FoliaUpdateNotice.majorOf("0.6.0"))
+        assertEquals("0.6", FoliaUpdateNotice.majorOf("v0.6.3"))
+        assertEquals("0.6", FoliaUpdateNotice.majorOf("0.6.0-beta.1"))
+        assertEquals("1.2", FoliaUpdateNotice.majorOf("1.2"))
+        assertNull("a malformed version must never fire the notice", FoliaUpdateNotice.majorOf("0"))
+        assertNull(FoliaUpdateNotice.majorOf(""))
+        assertNull(FoliaUpdateNotice.majorOf("abc"))
     }
 
     // ------------------------------------------------------------ 3. the seam is exact ----

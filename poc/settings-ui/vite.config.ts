@@ -140,8 +140,8 @@ const requireStyleThumbs = (): Plugin => ({
  *  `--write` to append a style upstream just added, and `--check` (wired into the build below) to
  *  fail before a stale copy can ship. Don't hand-edit it out of step with the lockstep lists. */
 const STYLE_MODES = [
-    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'classic', 'cadenza', 'partita',
-    'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
+    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'metaphor', 'classic', 'cadenza',
+    'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
 ];
 
 /**
@@ -366,7 +366,7 @@ const SETTINGS_SURGERY: SettingsSurgeryFile[] = [
             {
                 what: 'spw render quality group element',
                 find: "                    {activeSection === 'visualizer' && randomEnabled && <RandomPoolGroup />}\n",
-                replace: "                    {activeSection === 'visualizer' && randomEnabled && <RandomPoolGroup />}\n"
+                replace: "                    {activeSection === 'visualizer' && randomEnabled && <SpwRandomPoolGroup />}\n"
                     + "                    {/* spw-folia issue #22: 全局歌词画布挡位（上游只在「动画与性能」页有，那一页不注入）。 */}\n"
                     + "                    {activeSection === 'visualizer' && <SpwRenderQualityGroup />}\n",
             },
@@ -374,7 +374,8 @@ const SETTINGS_SURGERY: SettingsSurgeryFile[] = [
                 what: 'spw render quality group import',
                 find: "import RandomPoolGroup from '../random/RandomPoolGroup';\n",
                 replace: "import RandomPoolGroup from '../random/RandomPoolGroup';\n"
-                    + "import SpwRenderQualityGroup from '~/chrome/SpwRenderQualityGroup';\n",
+                    + "import SpwRenderQualityGroup from '~/chrome/SpwRenderQualityGroup';\n"
+                    + "import SpwRandomPoolGroup from '~/chrome/SpwRandomPoolGroup';\n",
             },
             /* issue #22 item 2: 歌词/字幕的文字颜色两行，放在通用 tab 的字体区块里、字体族之前 ——
              * 颜色是这一组里第一个会改到「看起来是什么样」的选项，排在字体族前面读起来是「先颜色，再字形」。 */
@@ -389,6 +390,27 @@ const SETTINGS_SURGERY: SettingsSurgeryFile[] = [
                 find: "import SubtitleOverlayRowsSetting from './SubtitleOverlayRowsSetting';\n",
                 replace: "import SubtitleOverlayRowsSetting from './SubtitleOverlayRowsSetting';\n"
                     + "import SpwFontColorRows from '~/chrome/SpwFontColorRows';\n",
+            },
+            /* 本地图片取色：插在「背景」tab 的**顶层**，紧接在背景类型选择器之前。
+             *
+             * 为什么在这里而不是 `CommonBackgroundSettingsCard`：后者是「通用」这一种背景模式的
+             * 选项卡，只有背景类型选中「通用」时才渲染 —— 挂在那里等于「换个背景模式就找不到
+             * 本地图片取色了」。取色是**色源**，与背景模式正交，必须对每种模式都可见。
+             *
+             * ⚠️ 必须写在**这个**条目里，不能另开一个同 suffix 的条目：`SETTINGS_SURGERY.find()`
+             * 只取第一个匹配项，第二个同 suffix 条目会被**静默忽略**（实测：新增条目后
+             * `data-spw-local-theme` 在产物里根本不存在，而构建一切正常）。 */
+            {
+                what: 'spw local theme group element',
+                find: "                            <Group def={BACKGROUND_KIND_GROUP}>\n",
+                replace: "                            <SpwLocalThemeGroup />\n"
+                    + "                            <Group def={BACKGROUND_KIND_GROUP}>\n",
+            },
+            {
+                what: 'spw local theme group import',
+                find: "import RandomPoolGroup from '../random/RandomPoolGroup';\n",
+                replace: "import RandomPoolGroup from '../random/RandomPoolGroup';\n"
+                    + "import SpwLocalThemeGroup from '~/chrome/SpwLocalThemeGroup';\n",
             },
         ],
     },

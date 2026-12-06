@@ -1,9 +1,10 @@
-@file:OptIn(UnstableSpwWorkshopApi::class)
+@file:OptIn(UnstableSpwWorkshopApi::class, com.moriafly.salt.ui.UnstableSaltUiApi::class)
 @file:Suppress("unused")
 
 package dev.spw.folia
 
 import androidx.compose.runtime.Composable
+import com.moriafly.salt.ui.popup.PopupMenuScope
 import com.xuncorp.spw.workshop.api.ActionShortcut
 import com.xuncorp.spw.workshop.api.PluginContext
 import com.xuncorp.spw.workshop.api.PluginPermission
@@ -498,10 +499,14 @@ class FoliaPlugin(
                             // silently feed us the wrong argument.
                             val scopeIndex = target.scopeParameter
                             val popupIndex = target.popupParameter
-                            if (scopeIndex !in args.indices || popupIndex !in args.indices) {
+                            /* `popupParameter` 从 SPW 1.20 起是 **-1**：那个版本的 builder 不再接收
+                             * popup state（参数表结尾直接是 scope），见 HostMenuDiscovery 第 6–7 步。
+                             * 所以只校验 scope；popup 缺席时传 null，`appendFoliaItem` 里所有对它的
+                             * 使用都已经是可空的（它只用来在点击后关掉弹层，而 1.20 的 scope 自己会关）。 */
+                            if (scopeIndex !in args.indices) {
                                 log(
-                                    "after: argument indices out of range " +
-                                        "(scope=$scopeIndex popup=$popupIndex args=${args.size}, ${target.origin})"
+                                    "after: scope argument index out of range " +
+                                        "(scope=$scopeIndex args=${args.size}, ${target.origin})"
                                 )
                                 return
                             }
@@ -510,7 +515,8 @@ class FoliaPlugin(
                                 log("after: null MenuFlyoutScope")
                                 return
                             }
-                            appendFoliaItem(scope, args[popupIndex], target)
+                            val popupState = if (popupIndex in args.indices) args[popupIndex] else null
+                            appendFoliaItem(scope, popupState, target)
                         } catch (t: Throwable) {
                             log("after hook error: ${t::class.java.name}: ${t.message}")
                         }
@@ -540,32 +546,51 @@ class FoliaPlugin(
      * `item(onClick, enabled=true, content)`, exactly like the host's four items, so the popup
      * renders our item too.
      */
+    /**
+     * Appends one "Folia" item to the live menu scope — **type-safe, no reflection**.
+     *
+     * ## 为什么这一段被整段重写
+     *
+     * 以前这里从头到尾是反射：找 `item$default` 的签名、按位置拼 10 个实参、手工拼 `$default`
+     * 掩码位、必要时给每个位置塞类型合法的零值。每一步都在**替宿主维护「它长什么样」**：
+     *  - 1.19 的 `item$default` 是 `(scope, Function0, Function2, int, Object)`；
+     *  - 1.20 是 `(scope, Function2, Function0, Modifier, Function2, Function2, Z, Z, int, Object)`；
+     *  - 掩码给 `-1` 才对，给 `null` 会在反射拆箱时抛 NPE（实测：「hook 装上了但菜单项永远不出现」）。
+     *
+     * 任何一次上游重构都会让这段静默失效，而**构建日志一片绿**。
+     *
+     * 现在 `build.gradle.kts` 里有 `compileOnly("io.github.moriafly:salt-ui:…")`（做法照
+     * SPW-Lyrics），`scope` 直接就是 `PopupMenuScope`，调用是一次普通 Kotlin 调用：
+     * 参数名、参数类型、默认值全由编译器校验。宿主换版本时**构建期**就红，而不是等用户报
+     * 「菜单里没有 Folia」。
+     *
+     * `scope` 的静态类型进不来（hook 的 `args` 是 `Any?`），所以这里只做一次 `as? PopupMenuScope`
+     * 的**类型检查**——那正是「宿主确实用的是这个 Salt UI 类型」的运行时确认；不是则记录并放弃，
+     * 不做任何形状猜测。
+     */
     private fun appendFoliaItem(scope: Any, popupState: Any?, target: HostTargets.MenuTarget) {
         val dedupeKey = scopeBackingList(scope) ?: scope
         if (appendedLists.putIfAbsent(dedupeKey, true) != null) {
             return
         }
-        try {
-            val scopeClass = Class.forName(target.scopeClass)
-            val function0 = Class.forName("kotlin.jvm.functions.Function0")
-            val function2 = Class.forName("kotlin.jvm.functions.Function2")
-            val bridgeMethod: Method = scopeClass.getDeclaredMethod(
-                target.scopeBridge, scopeClass, function0, function2
+        val menuScope = scope as? PopupMenuScope
+        if (menuScope == null) {
+            /* 宿主换了菜单类型（不是 Salt UI 的 PopupMenuScope）。**不做兜底猜测**：猜错的后果是
+             * 往一个不认识的调用上挂 item，症状比「不出现」更难查。这一行日志就是排查入口。 */
+            log(
+                "appendFoliaItem skipped: scope is ${scope.javaClass.name}, not " +
+                    "com.moriafly.salt.ui.popup.PopupMenuScope (host changed its menu type)"
             )
-
-            val onClick: () -> Unit = {
+            return
+        }
+        try {
+            appendFoliaMenuItem(menuScope, "Folia") {
                 log("Folia item clicked")
                 runCatching { dismissPopup(popupState, target) }
                     .onFailure { log("dismissPopup failed: ${it::class.java.name}: ${it.message}") }
                 openFolia()
             }
-            val content: @Composable () -> Unit = {
-                FoliaMenuItemContent()
-            }
-
-            bridgeMethod.isAccessible = true
-            bridgeMethod.invoke(null, scope, onClick, content)
-            log("Folia item appended (scope=${scope.javaClass.name}, bridge=${bridgeMethod.name})")
+            log("Folia item appended (scope=${scope.javaClass.name}, type-safe)")
         } catch (t: Throwable) {
             log("appendFoliaItem error: ${t::class.java.name}: ${t.message}")
         }
@@ -1361,7 +1386,7 @@ class FoliaPlugin(
     companion object {
         /** Shown in the helper handshake until [start] forwards the real host version. */
         const val SPW_VERSION = "1.19.0"
-        const val PLUGIN_VERSION = "0.5.4"
+        const val PLUGIN_VERSION = "0.6.0"
 
         /** How long the start-up watcher waits for PF4J to instantiate the playback extension. */
         private const val EXTENSION_WATCH_MS = 20_000L
@@ -1532,6 +1557,17 @@ class FoliaPlugin(
         fun logStatic(message: String) {
             instance?.log(message)
         }
+
+        /**
+         * The running host's SPW version, for code that only has static access (issue #16).
+         *
+         * `FoliaPlaybackExtension.init {}` runs when PF4J instantiates the extension, which can be
+         * before or after [start] has captured the version into a field — so this reads the live
+         * `pluginContext` rather than a copy. Returns null when there is no instance yet, which
+         * [FoliaPlaybackExtension] treats as 「don't touch the API」 (see its version gate).
+         */
+        fun spwVersionForDiagnostics(): String? =
+            runCatching { instance?.pluginContext?.spwVersion }.getOrNull()
 
         /** issue #12: lets [FoliaDiagnostics] toast from the 配置 page button (no plugin instance needed). */
         fun toastStatic(text: String, type: WorkshopApi.Ui.ToastType) {

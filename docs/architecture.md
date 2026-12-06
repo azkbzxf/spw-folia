@@ -2,7 +2,7 @@
 
 把 [Folia](https://github.com/chthollyphile/folia-major) 的生产级 OBS 浏览器源产物内嵌进
 **Salt Player for Windows（SPW）**：迷你播放器「更多」菜单里的 **Folia** 条目打开一个无边框全屏
-窗口，直接运行 Folia 自己的渲染代码渲染 17 种歌词样式，由 SPW 正在播放的音乐驱动。
+窗口，直接运行 Folia 自己的渲染代码渲染 18 种歌词样式，由 SPW 正在播放的音乐驱动。
 插件自身不渲染任何内容。
 
 当前插件版本 **v0.4.19**；内嵌上游 Folia **0.7.26**；支持 SPW **1.19.0 及以上**。
@@ -11,7 +11,7 @@
 
 1. **不把 Folia 的视觉器移植到 Kotlin。** Folia（React/TS，AGPL-3.0）已经带一个一等公民的 OBS
    浏览器源入口：`dist` 在 pathname 为 `/obs` 或带 `?obs=1` 时挂载 `ObsBrowserSourceApp`（纯浏览器，
-   不需要 Electron）。直接内嵌 Folia 真实的 production dist，于是 17 种样式、背景、辉光词、字幕
+   不需要 Electron）。直接内嵌 Folia 真实的 production dist，于是 18 种样式、背景、辉光词、字幕
    叠加、转场都是原样代码。
 2. **没有 HTTP 服务、没有网络、没有 Electron。** WebView2 宿主把本地目录映射成虚拟主机
    `https://spw-folia.local`；Folia 的 `EventSource` 由注入的 **Shim.js** 顶替，数据来自
@@ -77,7 +77,7 @@ Salt Player for Windows 1.19.x (JVM/Compose)  ── spawn ──▶  spw-folia-
 ## 5. 打包
 
 - 插件工程 `spw-folia/`（Gradle 9.8、JDK 25、Kotlin 2.4.20、Compose 编译器插件、官方
-  `com.xuncorp.spw.workshop` 0.1.0-dev23、`spmod {}` 元数据、权限 `CLASS_TRANSFORM`）。
+  `com.xuncorp.spw.workshop` 0.1.0-dev24、`spmod {}` 元数据、权限 `CLASS_TRANSFORM`）。
 - `.spmod` = zip payload `classes/`（插件 jar）、`lib/`（运行时依赖）、
   `web/`（Folia dist 子集 + Shim.js + 设置岛 dist + 字体）、
   `native/`（`spw-folia-host.exe`、WebView2Loader.dll）、`licenses/`（Folia AGPL-3.0 + NOTICE + 第三方许可）。
@@ -92,8 +92,8 @@ Salt Player for Windows 1.19.x (JVM/Compose)  ── spawn ──▶  spw-folia-
 
 ## 6. 保真度要求
 
-- 17 种样式与顺序：商籁 sonnet、凝彩 tempera、绘光 lumiere、花火 hanabi、町景 machi、
-  雾笺 nebbia、流光 classic、心象 cadenza、云阶 partita、浮名 fume、倾诉 tilt、回环 claddagh、
+- 18 种样式与顺序：商籁 sonnet、凝彩 tempera、绘光 lumiere、花火 hanabi、町景 machi、
+  雾笺 nebbia、隐喻 metaphor、流光 classic、心象 cadenza、云阶 partita、浮名 fume、倾诉 tilt、回环 claddagh、
   莫奈 monet、时计 pendolo、群唱 cappella、镜台 diorama、静止 still。
   样式清单的单一事实源是 `poc/settings-ui/src/model/settings.ts` 的 `STYLE_MODE_SHELF_ORDER`。
 - 设置窗口与 Folia 1:1：tab 歌词动画/背景/字体/字幕、默认重置、智能动感模式、动感效果、

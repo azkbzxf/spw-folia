@@ -131,6 +131,21 @@ class PlaybackTimeline(
     private var pendingSeekOldPosMs = Double.NaN
     private var pendingSeekDeadlineNanos = 0L
 
+    /**
+     * 「宿主说在播，但我们还不知道播到哪」—— issue #16 的那一态。
+     *
+     * 插件被停用再启用时，SPW 不一定补发 `onIsPlayingChanged`（上游 0.1.0-dev24 才给
+     * `WorkshopApi.Playback.isPlaying()`，并在 KDoc 里明确「不保证插件启用时收到初始状态」）。
+     * 我们这里默认 [playing] = false，于是页面把状态映射成 `PAUSED`、停止时间外推，只能跟 1 Hz
+     * 的位置回调走 —— 表现就是歌词每秒跳一两帧。
+     *
+     * **不能拿到 `true` 就立刻翻 [playing]**：此刻 `anchorPosMs` 还是 0（`currentTimeLocked` 在
+     * `!playing` 时只返回锚点），直接翻会从 0:00 开始外推，直到下一个位置包（残差超阈值）硬跳回来。
+     * 那是把「阶梯」换成了「一次可见的回跳」，同样难看。所以这里只记一个待定标记，等第一包位置
+     * 数据到了再一起锚定 —— 最多多等一个位置回调周期（≤1 s，与现状相同，不引入回归）。
+     */
+    private var pendingInitialPlaying = false
+
     private val residuals = ArrayDeque<Double>()
     private var updates = 0L
     private var seeks = 0L
@@ -205,6 +220,15 @@ class PlaybackTimeline(
             } else {
                 reanchor(pos, now)
             }
+            /* issue #16：启用时查到「在播」但当时没有位置，等到这一包位置数据再一起进入播放态。
+             * 顺序很重要 —— **先 reanchor 再翻 playing**，否则从 0:00 起外推会先闪一下。
+             * 放在最后是安全的：上面那个分支按 `!playing` 走了「无插值」路径，结果就是精确锚定到 pos。 */
+            if (pendingInitialPlaying) {
+                pendingInitialPlaying = false
+                playing = true
+                if (durationMs > 0 && pos < durationMs - 250.0) ended = false
+                resetRateSpan()
+            }
             rememberUpdate(pos, now)
         }
     }
@@ -213,6 +237,10 @@ class PlaybackTimeline(
     fun onIsPlayingChanged(isPlaying: Boolean) {
         val now = clockNanos()
         synchronized(lock) {
+            /* 任何真实回调都让「待定初始状态」作废：上游 KDoc 明说查询与回调不是原子操作，
+             * 回调比我们的初始化查询更新，必须以它为准（否则 pending 会在下一包位置数据里
+             * 把状态又翻回 true）。 */
+            pendingInitialPlaying = false
             if (isPlaying == playing) return
             if (isPlaying) {
                 // Resume from wherever the frozen clock was.
@@ -224,6 +252,31 @@ class PlaybackTimeline(
                 playing = false
             }
             resetRateSpan()
+        }
+    }
+
+    /**
+     * 启用时向宿主主动查到的播放状态（issue #16）。[positionKnown] 告诉我们是否**已经**拿到过一包
+     * 位置数据 —— 决定是能立刻翻状态，还是必须等位置。
+     *
+     * 调用点是 `FoliaPlaybackExtension` 创建时的那一次 `WorkshopApi.Playback.isPlaying()`。
+     * 只在「认为没在播、但宿主说在播」时才有意义；其余情况什么也不做，避免把用户主动暂停覆盖掉。
+     */
+    fun onInitialPlaying(isPlaying: Boolean) {
+        if (!isPlaying) return
+        val now = clockNanos()
+        synchronized(lock) {
+            if (playing) return
+            if (lastUpdatePosMs.isNaN()) {
+                // 没有位置锚点：只记待定，等 onPositionUpdated 一起锚定（见 pendingInitialPlaying）。
+                pendingInitialPlaying = true
+            } else {
+                // 已经有位置了（位置回调先于扩展创建 / 之前跑过），可以安全地原地起播。
+                reanchor(currentTimeLocked(now), now)
+                playing = true
+                if (durationMs > 0 && anchorPosMs < durationMs - 250.0) ended = false
+                resetRateSpan()
+            }
         }
     }
 
@@ -360,6 +413,7 @@ class PlaybackTimeline(
             lastUpdatePosMs = Double.NaN
             lastUpdateNanos = 0L
             lastUpdateWasPlaying = false
+            pendingInitialPlaying = false
             clearPendingSeek()
             residuals.clear()
             updates = 0; seeks = 0; seeksAcked = 0; seeksTimedOut = 0
@@ -528,6 +582,17 @@ class TimelineController(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         timeline.onIsPlayingChanged(isPlaying)
+        lastSnapshot.set(timeline.snapshot())
+    }
+
+    /**
+     * Forward the one-shot 「host says it is playing」 fact from plugin start-up (issue #16).
+     *
+     * Deliberately **not** part of [WorkshopPlaybackCallbacks]: that interface mirrors the host's own
+     * callbacks, and this has no host callback — it is the answer to a query the plugin makes itself.
+     */
+    fun onInitialPlaying(isPlaying: Boolean) {
+        timeline.onInitialPlaying(isPlaying)
         lastSnapshot.set(timeline.snapshot())
     }
 

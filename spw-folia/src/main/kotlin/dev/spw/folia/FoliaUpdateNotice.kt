@@ -30,10 +30,10 @@ import com.xuncorp.spw.workshop.api.config.ConfigHelper
 internal object FoliaUpdateNotice {
 
     /**
-     * 唯一会显示通知的插件版本。
+     * 唯一会显示通知的插件版本 —— **保留但不再决定要不要弹**，只作为「一次性通知」那套旧语义的
+     * 记录（见下方 [shouldShow]）。
      *
-     * **不要**把它写成「每个版本都弹」的形式，也不要让它跟随 `PLUGIN_VERSION` 自动变化：
-     * 它的全部意义就是「只有这一次」。
+     * **不要**把它写成「每个版本都弹」的形式，也不要让它跟随 `PLUGIN_VERSION` 自动变化。
      */
     const val NOTICE_VERSION = "0.5.0"
 
@@ -48,11 +48,34 @@ internal object FoliaUpdateNotice {
     /**
      * Whether this start should show the notice.
      *
+     * 用户要求：「每次的大版本更新的提示（只显示一次）」。所以判定是**每个大版本首次运行弹一次**：
+     * 比较 [majorOf] 的结果，而不是「等于某个固定版本」。
+     *
+     * 为什么按**大版本**而不是每个补丁版：补丁版一周可能有三个，每个都弹就是噪音 —— 这正是
+     * v0.3.2 (issue #9) 删掉那条启动提示的原因。「大版本」= `X.Y.0` 那个 `X.Y`。
+     *
      * @param pluginVersion the actually running build ([FoliaPlugin.PLUGIN_VERSION]).
      * @param noticedVersion the persisted marker, or null when the key is absent (fresh install).
      */
-    fun shouldShow(pluginVersion: String, noticedVersion: String?): Boolean =
-        pluginVersion == NOTICE_VERSION && noticedVersion?.trim() != NOTICE_VERSION
+    fun shouldShow(pluginVersion: String, noticedVersion: String?): Boolean {
+        val running = majorOf(pluginVersion) ?: return false
+        return noticedVersion?.trim()?.let(::majorOf) != running
+    }
+
+    /**
+     * The 「大版本」 of a version string: `major.minor`, ignoring the patch and any suffix.
+     *
+     * `0.6.0` → `0.6`, `0.6.3` → `0.6`, `1.2` → `1.2`, `0.6.0-beta.1` → `0.6`.
+     * Returns null for anything that does not start with two numbers, so a malformed version can
+     * never make the notice fire (or silently swallow it) — it simply does not show.
+     */
+    fun majorOf(version: String): String? {
+        val parts = version.trim().removePrefix("v").split('.')
+        if (parts.size < 2) return null
+        val major = parts[0].toIntOrNull() ?: return null
+        val minor = parts[1].takeWhile { it.isDigit() }.toIntOrNull() ?: return null
+        return "$major.$minor"
+    }
 
     /** The user-facing text. The version is interpolated so it can never disagree with the build. */
     fun message(pluginVersion: String): String =

@@ -81,6 +81,48 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
     init {
         instance = this
         FoliaPlugin.logStatic("extension instance created (${this::class.java.name})")
+        syncInitialPlaybackState()
+    }
+
+    /**
+     * issue #16: ask the host once, at creation, whether it is already playing.
+     *
+     * SPW does not replay `onIsPlayingChanged` when a plugin is (re)enabled — upstream says so in
+     * `PlaybackExtensionPoint.onIsPlayingChanged`'s KDoc, and `0.1.0-dev24` added
+     * `WorkshopApi.Playback.isPlaying()` precisely because the callback cannot be relied on for the
+     * initial value. Without this query the timeline stays at its `playing = false` default, the page
+     * maps that to `PAUSED`, and the lyric clock only moves on the 1 Hz position callback — the
+     * "lyrics jump one or two frames per second" in the issue.
+     *
+     * Three deliberate guards, each of which has been the cause of a regression at some point:
+     *
+     *  1. **Version gate first.** `isPlaying()` is an abstract interface method in dev24 (no default
+     *     body), so on an older host it is an `AbstractMethodError`, not `false`. Gate on
+     *     [HostTargets.Version.INITIAL_PLAYING_QUERY] before touching the API.
+     *  2. **`runCatching` anyway.** The gate parses a version string; a non-official build or an odd
+     *     suffix could still slip through. A failure here must never stop the extension from
+     *     constructing — that would cost the user every lyric, not just smooth playback.
+     *  3. **"unknown" is not "paused".** On any failure we do nothing at all rather than pushing
+     *     `false`; upstream's KDoc is explicit that `false` cannot distinguish "the user paused".
+     */
+    private fun syncInitialPlaybackState() {
+        val host = runCatching { FoliaPlugin.spwVersionForDiagnostics() }.getOrNull()
+        val parsed = HostTargets.Version.parse(host)
+        if (parsed == null || parsed < HostTargets.Version.INITIAL_PLAYING_QUERY) {
+            FoliaPlugin.logStatic(
+                "initial playing: skipped (host ${host ?: "unknown"} < " +
+                    "${HostTargets.Version.INITIAL_PLAYING_QUERY}, no isPlaying())"
+            )
+            return
+        }
+        val playing = runCatching { WorkshopApi.playback.isPlaying() }.getOrNull()
+        if (playing == null) {
+            FoliaPlugin.logStatic("initial playing: query failed on host $host; staying at the default")
+            return
+        }
+        FoliaPlugin.logStatic("initial playing: host says playing=$playing")
+        noteCallback("initialPlaying", playing)
+        controller.onInitialPlaying(playing)
     }
 
     // ------------------------------------------------------------- protocol ----

@@ -14,7 +14,7 @@ chrome（齿轮、返回、播放条、右下菜单、诊断面板）和设置�
 `div[data-testid="player-visual-surface"]`，外面还有标题栏、底部浮动控制胶囊、右侧 360px 面板、首页墙。
 
 插件**不复刻那个 App**。它加载的是 Folia 的 **OBS 浏览器源页面**（`?obs=1` → `ObsBrowserSourceApp`）：
-同一套 `VisualizerRenderer`、同样的 17 种样式与背景，但页面本身没有任何播放器外壳。因此：
+同一套 `VisualizerRenderer`、同样的 18 种样式与背景，但页面本身没有任何播放器外壳。因此：
 
 - 样式、背景、字幕、转场**全部是 Folia 原始代码**，不是仿制；
 - 播放器外壳（齿轮、播放条、菜单）由插件自己画，写法和位置按 SPW 的使用习惯定，不追求与桌面 Folia 逐像素一致。
@@ -119,7 +119,7 @@ chrome（齿轮、返回、播放条、右下菜单、诊断面板）和设置�
 | 首页墙/Lattice、窗口原生模糊、播放页透明以外的 Electron 窗口行为 | 不在范围 |
 | automix 歌曲交接（`songHandoff`） | 不实现，切歌直接换，见 [`runtime-contracts.md`](runtime-contracts.md) §9.3 |
 
-保留并确实生效的：17 种样式与背景、逐字动画与词级辉光、翻译字幕（底部 z-20）、`visualizerOpacity`、静止模式、
+保留并确实生效的：18 种样式与背景、逐字动画与词级辉光、翻译字幕（底部 z-20）、`visualizerOpacity`、静止模式、
 `isDaylight`、封面取色主题。
 
 **和声层（顶部 76px 起，z-30）不显示**：插件只提供逐字歌词与翻译，没有 TTML 和声数据，`config` 里

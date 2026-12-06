@@ -16,7 +16,7 @@
  * standard checkerboard here). If the iframe never reports ready (older bundle without preview.html,
  * missing child shim) Stage falls back to the captured-frame sample (StylePreview, Ken Burns) — the
  * pause button drives whichever sample is showing. */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pause, Play } from 'lucide-react';
 import { STYLE_COUNT, STYLE_ENTRIES, type StyleEntry } from './styles';
 import StylePreview from './StylePreview';
@@ -24,6 +24,7 @@ import LivePreview from './LivePreview';
 import { effectiveVisualizerMode, useSettingsStore, type StyleMode } from './settings';
 import { isModStyleMode, type ModStyleEntry, type ModStyleMode } from './modStyles';
 import { useInjectedMods, useModStyles } from './useInjectedMods';
+import { restoreRememberedModStyle } from './modStyleMemory';
 import { usePlayerConfig } from '~/useConfigPublisher';
 import { LyricStyleShelf, RANDOM_VISUALIZER_CHOICE, useShelfProbe, type ShelfValue } from './ShelfLive';
 
@@ -56,6 +57,17 @@ const Stage: React.FC<StageProps> = ({ t, visualizerMode, onVisualizerModeChange
     const injectedMods = useInjectedMods();
     const modEntries = useModStyles(injectedMods);
     const modStyleMode = settingsState.modVisualizerMode;
+    /* 恢复上次选中的模组样式（issue：「选了第三方模组样式后，关闭 Folia 再打开就丢了」）。
+     *
+     * 挂在这里而不是 App 上：Stage 是全岛唯一同时拥有「已装模组清单」和「当前模组样式」的地方，
+     * 而恢复**必须**拿真清单校验（模组可能已被卸载）。
+     *
+     * **写入**不在这里 —— 写入订阅在 `modStyleMemory` 模块加载时就装好了。第一版把写和读都挂在
+     * 这个 effect 上，结果用户在播放页点货架时 Stage 还没挂载，记忆根本没写进去（真机验证
+     * `localStorage` 始终是 null）。 */
+    useEffect(() => {
+        restoreRememberedModStyle(injectedMods);
+    }, [injectedMods]);
     /* 舞台大图与货架「选中格」都要用**真正在画的那个 mode**：选了模组样式时它必须是 `mod:`，
      * 否则大图会一直停在回落的内置样式上（看起来像「点了没反应」）。 */
     const effectiveMode = effectiveVisualizerMode(settingsState);
@@ -110,6 +122,15 @@ const Stage: React.FC<StageProps> = ({ t, visualizerMode, onVisualizerModeChange
                     <span className="ml-1.5 font-normal text-[color:var(--st-t3)]" data-spw-style-count={STYLE_COUNT + modEntries.length}>
                         {STYLE_COUNT + modEntries.length}
                     </span>
+                    {/* 诊断锚点（**永久保留**）：模组格的 previewUrl 是不是拿到了、URL 是什么，
+                     * 从外面完全看不出来 —— 「画成 Puzzle 图标」既可能是没图，也可能是图 404。
+                     * 这个属性把「货架到底拿到了什么」摊在 DOM 上，探针一次就能分清。 */}
+                    <span
+                        className="hidden"
+                        data-spw-mod-entries={modEntries.map(entry => `${entry.mode}|${entry.previewUrl ?? 'null'}`).join(';')}
+                        data-spw-mod-count={String(injectedMods.length)}
+                        data-spw-mod-preview-entries={injectedMods.map(mod => `${mod.id}:${mod.previewEntry ?? 'null'}`).join(';')}
+                    />
                 </h3>
                 <LyricStyleShelf
                     mode={visualizerMode}

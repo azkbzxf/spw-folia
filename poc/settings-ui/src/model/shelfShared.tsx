@@ -53,8 +53,13 @@ export const RandomPicture: React.FC = () => (
  */
 export const ModPicture: React.FC<{ previewUrl: string | null; label: string }> = ({ previewUrl, label }) => {
     if (!previewUrl) {
+        /* 诊断锚点（**永久保留**）：没有它，「模组格画成 Puzzle」和「图加载失败」在外部看起来完全一样。
+         * 这个 bug 就是靠它定位的 —— 见 `ShelfLiveView.tsx` 的 `modPictureTable`。 */
         return (
-            <span className="grid h-full w-full place-items-center gap-1 text-[color:var(--st-t2)]">
+            <span
+                className="grid h-full w-full place-items-center gap-1 text-[color:var(--st-t2)]"
+                data-spw-mod-picture-missing={label}
+            >
                 <Puzzle size={22} aria-hidden="true" />
                 <span className="max-w-full truncate px-1 text-[10px] leading-none opacity-70">{label}</span>
             </span>
@@ -67,6 +72,7 @@ export const ModPicture: React.FC<{ previewUrl: string | null; label: string }> 
             aria-hidden="true"
             draggable={false}
             data-spw-mod-picture="true"
+            data-spw-mod-picture-src={previewUrl}
             className="h-full w-full object-cover"
         />
     );

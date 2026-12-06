@@ -9,7 +9,7 @@
 - 发布：`poc/settings-ui/src/publisher/config.ts` → `pushConfig`（≤10Hz、去重）
 - 桥：`poc/settings-ui/src/bridge.ts`；协议 §3–§4 见 [`protocol.md`](../protocol.md)
 - 上游组件：`work/folia/folia-major-main/src/components/{shared/StudioWindow,visualizer/window/*,modal/settings/kit/*}`
-- 视觉截图：[设置窗口](../images/settings-ui.jpg)、[17 种样式一览](../images/style-grid.png)
+- 视觉截图：[设置窗口](../images/settings-ui.jpg)、[18 种样式一览](../images/style-grid.png)
 
 ## 1. 窗口骨架
 
@@ -151,7 +151,7 @@ visualizerOpacity}` 与 `uploadedFonts[]`。字体文件本身不进设置树（
 | tab | 何时可点 | 行为 |
 |---|---|---|
 | 歌词动画（随机池关闭） | 当前样式有设置面板 | 写回该样式的 `DEFAULT_*_TUNING` 并丢弃该样式的草稿 |
-| 歌词动画（随机池打开） | 还有样式没被勾上 | 全选 17 种样式 |
+| 歌词动画（随机池打开） | 还有样式没被勾上 | 全选 18 种样式 |
 | 背景 | 当前背景声明了 `resetSettings` | 重置背景 tuning |
 | 字体 | 恒可 | 字号→1、字重→自动、整体透明度→1、字体→无衬线、清掉自定义字体 |
 | 字幕 | 恒可 | 字幕透明度→0.6、缩放→1、隐藏→false、内容→翻译、行组合→`'translation'`、背景→true、模糊→true、继承字体→true |

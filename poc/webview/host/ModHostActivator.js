@@ -99,6 +99,14 @@
   (function installModBridge() {
     try {
       if (!window.electron) window.electron = {};
+      // 0.7.29 added `useNativeTrafficLights`, which calls `window.electron?.hasNativeTrafficLights()`
+      // with a **non-optional call** — the `?.` guards the `electron` object, not the method. Without
+      // this line that call throws `hasNativeTrafficLights is not a function` on every play page, which
+      // the acceptance gate counts as a console error (`consoleErrors === 0`). Windows never has macOS
+      // traffic lights, so `false` is the truthful answer here, not a stub.
+      if (!window.electron.hasNativeTrafficLights) {
+        window.electron.hasNativeTrafficLights = function () { return Promise.resolve(false); };
+      }
       if (window.electron.mods) return; // a real preload bridge wins; never shadow it
       window.electron.mods = modBridge;
     } catch (e) {

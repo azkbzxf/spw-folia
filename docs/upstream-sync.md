@@ -1,11 +1,15 @@
 # 上游 Folia 同步
 
 本仓库内嵌的是上游 [`chthollyphile/folia-major`](https://github.com/chthollyphile/folia-major)
-的生产 OBS 产物，当前对齐 **0.7.26**（见 `work/folia/folia-major-main/package.json`，
-tag `v0.7.26`，commit `cc6226e4`），**17 种歌词样式**。插件版本 **v0.4.19**，支持 SPW **≥ 1.19.0**。
+的生产 OBS 产物，当前对齐 **0.8.2**（见 `work/folia/folia-major-main/package.json`，
+tag `v0.8.2`，commit `2ac1f62`），**18 种歌词样式**。插件版本 **v0.6.0**，支持 SPW **≥ 1.19.0**。
 
 上一棵树（0.7.25）留在 `work/folia/folia-major-0725` 作对照，只读。要回答「这次上游到底改了什么」，
 直接 `diff -rq` 两棵树，别凭印象。
+
+> **0.8.2 这一步的实测结论（省下一次全量比对）**：`v0.7.29 → v0.8.2` 的
+> `BUILTIN_VISUALIZER_MODES` **完全相同**（18 个，逐字一致，没有新增/删除/改名/order 挪动）。
+> 0.8.x 的大变化在**产品层**（场景引擎、模组市场、Folium 2.0 音源模组），不在样式清单。
 
 上游发新版时按本文走。样式清单是否与上游一致由
 `poc/settings-ui/scripts/check-style-sync.mjs` 说了算：它已挂在 `vite build` 上
@@ -38,7 +42,7 @@ npx tsc --noEmit -p tsconfig.json 2>&1 | grep -c "error TS"
 不要在里面对上游做定制——定制逻辑集中在 `Shim.js` / `Overlay.js` / `poc/settings-ui`）。
 
 ```bash
-REF=v0.7.26
+REF=v0.8.2
 # 保留依赖目录：整棵树换掉后 node_modules 要重新搞，而它是从 poc/settings-ui 迁过来的
 mv work/folia/folia-major-main/node_modules /tmp/folia-nm
 rm -rf work/folia/folia-major-main
@@ -356,11 +360,52 @@ node packaging/tools/verify-all.mjs                         # 打包后总门禁
 
 ## 8. 已知的既有噪声（不是你的锅）
 
-- `npx tsc --noEmit` 会报约 **311** 个错误，**全部**来自 `work/` 里的上游源码（Electron/Node
-  类型缺失、`@/` 别名解析）与本页既有代码。基线会变（换上游树就会变：0.7.25 上是 297，换到
-  0.7.26 是 311），**动手前先自己跑一次记下数字，只要不新增就行**。不要顺手去「修」那些
+- `npx tsc --noEmit` 会报几百个错误，**几乎全部**来自 `work/` 里的上游源码（Electron/Node
+  类型缺失、`@/` 别名解析）。基线会变（换上游树就会变：0.7.25 是 297、0.7.26 是 311、
+  **0.8.2 是 236**），**动手前先自己跑一次记下数字，只要不新增就行**。不要顺手去「修」那些
   `@/...` 的 Cannot find module。
 - `vite build` 会警告部分 chunk > 500 kB（上游 OBS bundle 的既有形态）。
+
+---
+
+## 8.1 换树必踩的两个坑（0.8.2 实测，都会表现为「页面空白」）
+
+换树后**先跑下面两条再怀疑别的**。两个坑的报错都指向上游文件，看起来像上游坏了，其实是本仓库
+自己那层没跟上。
+
+### A. 桩（stub）与上游不同步 → 构建期 `MISSING_EXPORT`
+
+`poc/settings-ui/src/stubs/` 下有几个文件**冒充上游模块**（`onlineMusicProviderRegistry`、
+`localMusicService` 等，登记在 `vite.config.ts` 的 `STUBBED` alias 表里），目的是把 Node-only 的
+适配器依赖图挡在包外。上游给这些模块**加导出**时，桩必须同步补齐，否则：
+
+```
+[MISSING_EXPORT] "playsSongOnSurface" is not exported by "src/stubs/onlineMusicProviderRegistry.ts"
+   ╭─[ ../../work/folia/.../omni.ts:8:153 ]
+```
+
+0.8.2 新增了 `playsSongOnSurface` 与 `sortOnlineMusicSourceIds` 两个（PR #1329 把音源外置成模组
+时加的）。**看到 `MISSING_EXPORT` 且指向 `work/` 里的文件，先查 `stubs/`，不要去改上游。**
+
+### B. 上游内部路径搬家 → 构建期 `UNLOADABLE_DEPENDENCY`
+
+0.8.x 做了几轮目录整理（PR #1277 起），`components/visualizer/colorMix` 搬到了
+`src/utils/colorMix`。本仓库有引用旧路径的地方时：
+
+```
+[UNLOADABLE_DEPENDENCY] Could not load ../../work/folia/.../src/components/visualizer/colorMix
+   ╭─[ src/model/theme.ts:1:32 ]
+```
+
+**用 `git grep` 把旧路径全找一遍再改**，别只改报出来的那一个。这类搬家在 0.8.x 里发生过多次。
+
+### C. staging 过期 → 运行时「页面空白、`#root` 空、console 无任何输出」
+
+改完设置岛**必须重跑 `node packaging/tools/stage-web.mjs`**，不要手工 `cp` 到 `packaging/web/`
+（`stage-web` 还会做 settings 侧的 asset 去重，手工拷会把 1964 与 1997 这种数量差带进去，而
+bundle 里引用的 chunk 只要少一个，页面就静默白屏 —— 没有报错，`rootChildren` 是 0）。
+它默认从 `poc/webview/dist/dist` 取上游产物（不是 `work/.../dist`），所以换树后要么
+`--dist work/folia/folia-major-main/dist`，要么先把 `poc/webview/dist/dist` 同步成新的一棵。
 
 ---
 
@@ -476,6 +521,42 @@ CP="spw-folia/build/classes/kotlin/main;spw-folia/build/classes/java/main;$KS"
 能驱动一次真实 SPW 播放队列的端到端手段（插件无法在本仓库里装进运行中的 SPW），所以**队列 UI
 的渲染层没有真机验证覆盖**——那部分依赖真机手动点一遍。
 
+### 11.1 菜单 hook 的定位纪律：语义锚点优先，形状只做兜底
+
+SPW 1.20 上「更多」弹层里没有 Folia 的那次故障，根因不是某个常量写错，而是**整条定位逻辑依赖
+编译产物的形状**。上游一次重构就同时改掉了三处：
+
+| 1.19.x | 1.20.0 | 后果 |
+| --- | --- | --- |
+| `BlurPopupMenu(Function0, Function2, Function1, Composer, II)V` | `PopupActionMenu-XcdEroU(...)` | 弹窗调用点 0 命中 |
+| builder 参数 `(…, State, PopupState, scope)` | `(…, State, scope)`，**没有 popup state** | 必需锚点 0 命中 |
+| `item` 是 5 个参数（内容, onClick, int, Object） | **10 个**（多了 Modifier / 两个 Function2 / 两个 boolean） | bridge 0 命中 |
+
+**因此：定位菜单相关的东西，永远先看「这个方法体里做了什么」，再看「参数长什么样」。**
+
+现成的语义锚点（`HostMenuDiscovery` 里的 `APP_CONFIG` / `GET_DESKTOP_LYRICS`）：
+
+- `com.xuncorp.voxzen.util.AppConfig.getDesktopLyrics()` —— 弹层里「桌面歌词」那一行的勾选态
+  来源。`AppConfig` 是**未混淆的业务类**，getter 名由 Kotlin 属性名决定。
+- 配合 `PopupMenuScope.item$default`（Salt UI 的公开类型，从未混淆）做**类级**交叉核对。
+
+⚠️ **`getDesktopLyrics` 单独用不够**：实测 1.20 有 **8 个类**引用它（桌面歌词窗口、热键处理、
+若干 Compose 文件），只按它挑会选中不含菜单的那个类（症状是 `owner=1` 之后 `itemBridge=0`）。
+必须要求「同一个类里既有桌面歌词读取、又有 item bridge 调用」。
+
+**回归由 `HostMenuDiscoveryTest` 守护**（跑真实宿主 jar，路径用 `SPW_HOST_JAR` 或 Steam 默认位置）。
+它断言的不只是「解析成功」，还有**「必须是语义锚点赢」**：如果哪天退化成只靠形状兜底，测试会红
+（这条断言是在验证时发现的——把 `APP_CONFIG` 改成不存在的类，旧断言依然全绿，说明它没保护住
+「用语义定位」这件事）。
+
+**升级后自检**：`./gradlew test --tests "dev.spw.folia.HostMenuDiscoveryTest"`。
+真机确认两处菜单：播放页「更多」弹层、以及托盘右键。
+
+同理适用于播放控制：`FoliaPlaybackControls` 现在是**控制必需、队列尽力而为**。1.20 把
+`com.xuncorp.spc.core.queue` 整包搬走了，旧代码把队列类型当必需项，`Class.forName` 一抛就把
+`playOrPause` 一起带走（用户看到「folia 模式里任何控制都点不动」）。分界线是：
+**控制靠 `PlaybackController` 的公开方法（名字跨版本稳定），队列只是渲染增强**。
+
 ---
 
 ## 12. 升级后的版本号核对
@@ -484,10 +565,10 @@ CP="spw-folia/build/classes/kotlin/main;spw-folia/build/classes/java/main;$KS"
 
 | 位置 | 期望 |
 | --- | --- |
-| `work/folia/folia-major-main/package.json` 的 `version` | 目标上游版本（当前 `0.7.26`） |
-| `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlugin.kt` 的 `PLUGIN_VERSION` | 插件版本（当前 `0.4.19`） |
+| `work/folia/folia-major-main/package.json` 的 `version` | 目标上游版本（当前 `0.8.2`） |
+| `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlugin.kt` 的 `PLUGIN_VERSION` | 插件版本（当前 `0.6.0`） |
 | `spw-folia/build.gradle.kts` 的 `version` 与 `PluginVersion` | 同上，三处必须一致（`verify-all.mjs` 会查） |
-| `poc/settings-ui/src/model/settings.ts` 的 `STYLE_MODE_SHELF_ORDER` | 17 项，顺序 = 上游 `order` 升序 |
+| `poc/settings-ui/src/model/settings.ts` 的 `STYLE_MODE_SHELF_ORDER` | 18 项，顺序 = 上游 `order` 升序 |
 | `packaging/licenses-src/NOTICE.md` / `SOURCE-OFFER.md` / `THIRD-PARTY.md` 的上游 tag、commit、样式数 | 见 [`docs/licensing.md`](licensing.md) §4；改真源再 `bash packaging/build-package.sh` 同步 `packaging/licenses/` |
 | 仓库根 `THIRD_PARTY_NOTICES.md` 的版本列 | 同上 |
 | `docs/architecture.md` 开头的版本句、`docs/folia-spec/README.md` 的「事实基线」行 | 同上 |

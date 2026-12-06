@@ -36,7 +36,10 @@ if (typeof settings.smartBeat === 'boolean') settings.smartBeat = { enabled: set
 // gate parses; keep the two matchers in sync.
 const settingsBundleText = readFileSync(join(PKG, 'web', 'settings', 'settings-ui.js'), 'utf8');
 const expectedStyles = [...new Set(
-  [...settingsBundleText.matchAll(/mode:`([a-z0-9_-]+)`,order:\d+,[^`]*`[^`]*`,labelFallback:`[^`]*`,thumb:[A-Za-z_$][\w$]*\(`([a-z0-9_-]+)`\)/g)]
+  // `order:\d+(?:\.\d+)?` — 0.7.29 introduced a FRACTIONAL order (`metaphor` is 29.5), and an
+  // integer-only pattern silently drops that row: expectedStyles came out 17 instead of 18, so the
+  // gate demanded 18 shelf tiles while the real shelf drew 19 and failed a healthy build.
+  [...settingsBundleText.matchAll(/mode:`([a-z0-9_-]+)`,order:\d+(?:\.\d+)?,[^`]*`[^`]*`,labelFallback:`[^`]*`,thumb:[A-Za-z_$][\w$]*\(`([a-z0-9_-]+)`\)/g)]
     .map((match) => match[2]),
 )].sort();
 if (expectedStyles.length === 0) {

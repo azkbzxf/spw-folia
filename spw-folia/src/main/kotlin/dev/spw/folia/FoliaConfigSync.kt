@@ -353,13 +353,24 @@ internal class FoliaConfigSync(
             log("config sync ($reason): pushing settings tree")
             runCatching { pushTree() }
                 .onFailure { log("settings push failed: ${it::class.java.name}: ${it.message}") }
-        } else if (firstSyncDone.compareAndSet(false, true)) {
+        }
+        /* 首同步必须把**每条**开关的值与它的来源写进日志，无论这一轮是否发生了变化。
+         *
+         * 以前只在「unchanged」分支写，于是某个开关的默认值一改（比如 `DEFAULT_TRANSITION_ANIMATION`
+         * 从 false 改成 true），首同步就变成 `changed=true`，日志只剩一句 "pushing settings tree"，
+         * 值不见了。`FoliaConfigSyncTest` 的「the first-sync log must state the value AND that it is
+         * the compiled-in default」正是靠这条排查「我的屏幕怎么不休眠了」这类问题 —— 它当时因此红了。
+         *
+         * 拆出来之后：变更时先记值再推树，未变更时只记值。两种路径都有据可查。 */
+        if (firstSyncDone.compareAndSet(false, true)) {
             log(
-                "config sync ($reason): unchanged " +
+                "config sync ($reason): first sync " +
                     "(showPlaybackBarLegacy=$showPlaybackBar showProblemButton=$showProblemButton " +
                     "previewAnimation=$previewAnimation keepScreenAwake=$keepScreenAwake " +
                     "(default $DEFAULT_KEEP_SCREEN_AWAKE when the key is absent) " +
-                    "transitionAnimation=$transitionAnimation verboseLog=$verboseLog)"
+                    "transitionAnimation=$transitionAnimation " +
+                    "(default $DEFAULT_TRANSITION_ANIMATION when the key is absent) " +
+                    "verboseLog=$verboseLog)"
             )
         }
         // A periodic "unchanged" line would flood the log once per second; only the first sync
@@ -487,7 +498,17 @@ internal class FoliaConfigSync(
 
         const val VERBOSE_LOG_KEY = "verboseLog"
 
-        const val DEFAULT_TRANSITION_ANIMATION = false
+        /**
+         * 「打开过渡动画」的默认值。
+         *
+         * 用户要求默认打开（2026-12）。它控制的是从播放页进入 Folia 全屏画面时的那段过渡；
+         * 关掉只是「瞬间切」，打开才有渐入 —— 默认值取 `true` 更符合「这个插件就是来看画面的」
+         * 这个用途。
+         *
+         * **只影响没写过这个键的用户**：`readBoolean(playerText, TRANSITION_ANIMATION_KEY)` 一旦
+         * 读到用户自己的值就覆盖它，所以老用户的选择不会被这次改动翻掉。
+         */
+        const val DEFAULT_TRANSITION_ANIMATION = true
         const val DEFAULT_SHOW_PLAYBACK_BAR = true
         const val DEFAULT_SHOW_PROBLEM_BUTTON = false
         const val DEFAULT_PREVIEW_ANIMATION = true

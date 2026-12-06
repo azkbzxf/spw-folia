@@ -8,11 +8,11 @@ plugins {
     // PF4J's annotation processor runs through kapt and generates META-INF/extensions.idx.
     // Without that index the host never instantiates @Extension classes (PlaybackExtensionPoint).
     id("org.jetbrains.kotlin.kapt")
-    id("com.xuncorp.spw.workshop") version "0.1.0-dev23"
+    id("com.xuncorp.spw.workshop") version "0.1.0-dev24"
 }
 
 group = "dev.spw"
-version = "0.5.4"
+version = "0.6.0"
 
 // A global init.gradle on this machine injects Aliyun mirrors into every project and
 // thereby suppresses settings repos, so declare the repositories this build needs here.
@@ -56,13 +56,13 @@ dependencies {
     compileOnly(kotlin("stdlib"))
 
     // SPW Workshop API (host provides the implementation at runtime).
-    compileOnly("com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev23")
+    compileOnly("com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev24")
 
     // PF4J annotations (@Extension); the host ships the PF4J runtime.
     compileOnly("org.pf4j:pf4j:3.12.0")
     // PF4J extension index generation (kapt) — required so the host discovers our @Extension.
     kapt("org.pf4j:pf4j:3.12.0")
-    kapt("com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev23")
+    kapt("com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev24")
 
     // Compose: the host process owns the Compose runtime and the androidx.compose.* classes.
     // compileOnly => nothing is packaged into lib/, so the plugin runs against SPW's Compose
@@ -70,6 +70,32 @@ dependencies {
     compileOnly("org.jetbrains.compose.runtime:runtime-desktop:1.12.1")
     compileOnly("org.jetbrains.compose.foundation:foundation-desktop:1.12.1")
     compileOnly("org.jetbrains.compose.ui:ui-desktop:1.12.1")
+
+    /* Salt UI —— SPW 的 UI 库（`com.moriafly.salt.ui.*`），`compileOnly`，运行期由宿主提供。
+     *
+     * **这一步是「不再靠反射猜菜单」的关键**，做法照 SPW-Lyrics
+     * （https://github.com/GaBoron/SPW-Lyrics 的 `build.gradle.kts`）。
+     *
+     * 以前的菜单注入全靠反射 + 字节码结构发现：
+     *  - `PopupMenuScope.item$default` 被 mangle 成带 `--<hash>` 的名字；
+     *  - 参数表逐版本变（1.19 是 5 个，1.20 是 10 个）；
+     *  - 文字用 `BasicText` 手画，字体和宿主的 `Text` 不一致（用户看到的「图标与文字不对齐」）。
+     *
+     * 有了这个依赖，上面三件事全部变成**普通类型安全调用**：
+     * ```kotlin
+     * scope.item(content = { SaltText("Folia") }, onClick = { … })
+     * ```
+     * 编译器会在**构建期**就发现签名不匹配，而不是让用户在真机上看到「菜单里没有 Folia」。
+     *
+     * 版本要对齐宿主：SPW 1.20.0 带的是 Salt UI 3.1.0-alpha02（`spw-workshop-api` 0.1.0-dev24
+     * 的发布说明写明 Salt UI 升到 3.1.0-alpha02）。宿主换版本时这里跟着换 —— 换错了是**编译期**
+     * 报错（找不到方法/字段），比运行时静默失效好得多。
+     *
+     * `isTransitive = false`：只要这一层的类型（`PopupMenuScope`、`Text`、`Color` 常量），
+     * 不把它的传递依赖（Compose 各模块）拉进来 —— 那些由上面的 `compileOnly` 与宿主提供。 */
+    compileOnly("io.github.moriafly:salt-ui:3.1.0-alpha02") {
+        isTransitive = false
+    }
 }
 
 // The canonical Folia settings tree ships as a plugin resource so the helper always receives a
@@ -84,7 +110,7 @@ spmod {
     PluginId = "dev.spw.folia"
     PluginName = "spw-folia"
     PluginDescription = "Folia fullscreen lyric mode for Salt Player for Windows"
-    PluginVersion = "0.5.4"
+    PluginVersion = "0.6.0"
     PluginProvider = "azkbzxf"
     // v0.4.0: preference_config.json declares the plugin's 配置 page (SPW 模组管理 → 配置),
     // which carries the 打开过渡动画 switch read by FoliaPlugin via ConfigManager.
@@ -193,7 +219,7 @@ dependencies {
     // v0.4.14: promoted from testRuntimeOnly to testImplementation. The config-sync regression test
     // has to implement `ConfigManager` / `ConfigHelper` to drive the "config file unreadable" paths
     // that hung v0.4.13, and implementing an interface needs it at COMPILE time too.
-    testImplementation("com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev23")
+    testImplementation("com.github.Moriafly.spw-workshop-api:spw-workshop-api:0.1.0-dev24")
 }
 
 tasks.withType<Test>().configureEach {

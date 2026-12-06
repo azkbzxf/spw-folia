@@ -632,6 +632,14 @@ async function checkMarketWindow() {
         const raw = await evaluate(`JSON.stringify({
             market: document.querySelectorAll('[data-spw-mod-market="true"]').length,
             installButtons: document.querySelectorAll('[data-spw-market-install]').length,
+            cards: document.querySelectorAll('[data-spw-market-card]').length,
+            incompatible: document.querySelectorAll('[data-spw-market-incompatible]').length,
+            categories: Array.prototype.slice.call(document.querySelectorAll('[data-spw-market-card]'))
+                .map(function (n) { return n.getAttribute('data-spw-market-category') || ''; }),
+            catalogTotal: (function () {
+                var panel = document.querySelector('[data-spw-mod-market="true"]');
+                return panel ? Number(panel.getAttribute('data-spw-mod-market-catalog-total') || '0') : 0;
+            })(),
             player: document.querySelectorAll('canvas').length,
             overlay: document.querySelectorAll('[data-spw-settings-overlay="true"]').length,
             marketOnly: window.__SPW_FOLIA_MARKET_ONLY__ === true,
@@ -651,6 +659,64 @@ async function checkMarketWindow() {
             got.player === 0 && got.overlay === 0, JSON.stringify(got).slice(0, 200));
         record('…with the market-only mount flag set (so no mod activation runs here)',
             got.marketOnly === true, JSON.stringify(got).slice(0, 120));
+        /* C5. 「只显示支持的歌词样式，其他模组不显示」— asserted HERE, in the market window, because
+         * that is the only page that renders catalog cards (the player page never lists the market).
+         *
+         * The filter is by the catalog's own `category` field. Measured on the live catalog
+         * (2026-12-05, `version: 3`, 100 entries): `visualizer` 41, `lyrics` 12, `interface` 10,
+         * `playback` 7, `background` 7, `system` 7, `sample` 4, `data` 4, `ai` 3, `other` 3,
+         * `audio` 2. Only `visualizer` is kept, so the panel must render fewer cards than the whole
+         * catalog while still rendering some.
+         *
+         * Deliberately NOT pinned to 41: the catalog is external and grows. The assertion is relational
+         * (0 < shown < total), which is what "filtered, not empty and not unfiltered" means. When the
+         * catalog is unreachable the panel shows the offline state and `installButtons` is 0 — that is
+         * a different failure, so the lower bound stays. */
+        const shownCards = got.cards;
+        const totalCards = got.catalogTotal;
+        /* `totalCards > 0` is part of the assertion ON PURPOSE. Without it this check passes
+         * vacuously whenever the attribute is missing — which is exactly what happens when the
+         * staged bundle is stale (measured: the first run of this version of the check was green
+         * while the market window was still rendering the pre-change bundle, 100 cards, every
+         * category empty). A stale bundle must be a FAILURE here, not a quiet pass. */
+        record('C5 the market shows only the categories this plugin supports (lyric visualizers)',
+            typeof shownCards === 'number' && shownCards > 0
+            && typeof totalCards === 'number' && totalCards > 0
+            && shownCards < totalCards,
+            { cards: shownCards, catalogTotal: totalCards });
+        /* The categories that ARE shown must all be `visualizer` (or absent, for an old catalog).
+         * This is the part that would catch a regression back to "heuristic guessing": a keyword rule
+         * leaked `background`/`ai` mods that also carry a `visualizer` tag.
+         *
+         * Note the `every(c => c === '' || c === 'visualizer')` disjunction is NOT a loophole: an
+         * empty string is what an entry with no `category` renders, and `isSupportedCategory` keeps
+         * those on purpose (see modCatalog.ts). The count assertion above is what proves filtering
+         * actually happened. */
+        record('C5b every visible card is in the visualizer category',
+            Array.isArray(got.categories)
+            && got.categories.length > 0
+            && got.categories.some((c) => c === 'visualizer')
+            && got.categories.every((c) => c === '' || c === 'visualizer'),
+            { categories: Array.isArray(got.categories) ? [...new Set(got.categories)].slice(0, 6) : null });
+
+        /* C6. Mods that demand a newer Folia than the one bundled here must be shown but NOT
+         * installable.
+         *
+         * Measured on the live catalog with the bundle's own version (read from `mod-host.json`
+         * `folia`, currently 0.7.29): of the 41 `visualizer` entries, 28 require `>=0.8.0` (the `lizi-*`
+         * series, `wave-light`, `room`, `wenflash`, `sweet-lyrics`, `visualizer-kinetic`,
+         * `visualizer-prompt`, …) and 5 carry a `<0.8.0` cap. Installing one of those produces a mod
+         * that loads but never draws — the exact silent failure this market exists to avoid.
+         *
+         * The assertion is relational, not a magic number: some cards exist, fewer install buttons
+         * than cards, and the difference must be made up of `incompatible` markers. Any of those
+         * three going to zero means the gate stopped testing anything. */
+        record('C6 mods needing a newer Folia are greyed out, not silently installable',
+            typeof got.cards === 'number' && got.cards > 0
+            && typeof got.installButtons === 'number'
+            && typeof got.incompatible === 'number' && got.incompatible > 0
+            && got.installButtons + got.incompatible <= got.cards,
+            { cards: got.cards, installable: got.installButtons, incompatible: got.incompatible });
     } finally {
         try { child.stdin.write(JSON.stringify({ type: 'command', command: 'close' }) + '\n'); } catch { /* gone */ }
         setTimeout(() => { try { child.kill(); } catch { /* gone */ } }, 800);

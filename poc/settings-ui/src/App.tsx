@@ -16,6 +16,7 @@ import {
     DEFAULT_SHOW_PLAYBACK_BAR,
     selectBackgroundActions,
     selectBackgroundConfig,
+    effectiveVisualizerMode,
     selectTuningSettings,
     snapshotFromState,
     useSettingsStore,
@@ -23,7 +24,8 @@ import {
     type StyleMode,
 } from '~/model/settings';
 import Stage from '~/model/Stage';
-import { getStyleEntry } from '~/model/styles';
+import { getStyleEntry, type StyleEntry } from '~/model/styles';
+import { isModStyleMode } from '~/model/modStyles';
 import { getStyleTransparencyCompat } from '~/model/transparencyCompat';
 /* issue #22 item 1: 全局歌词画布挡位 → Folia 自己的 localStorage 键（下次开窗一致）。 */
 import { installLyricRenderQualityMirror } from '~/model/lyricRenderQualityStorage';
@@ -218,6 +220,10 @@ const App: React.FC<AppProps> = ({ injected }) => {
      * localStorage 键，播放页下次初始化才会拿到同一个值。挂在 App 上而不是控件里：控件只在设置窗打开时
      * 挂载，而「加载时同步一次」必须在页面加载时就发生。 */
     useEffect(() => installLyricRenderQualityMirror(), []);
+    /* 模组样式的「记住上一次选择」**不在这里**：写入与恢复都在 `main.tsx` 的模块加载时装好了
+     * （见 `model/modStyleMemory.ts` 的 `installModStyleWriter` / `installModStyleRestorer`）。
+     * 放在这个 effect 里试过，真机不生效 —— 页面首帧时 `useInjectedMods()` 还是空数组，
+     * 而清单到达后这个 effect 的依赖变化并不保证再跑一次。 */
     useEffect(() => setSettingsUiOpenState(open), [open]);
 
     // v0.4.11: if the button is switched off while its panel is open, take the panel down with it.
@@ -406,7 +412,34 @@ const App: React.FC<AppProps> = ({ injected }) => {
         if ((current.backgroundMode as string) === 'url') current.setBackgroundMode('latent');
     }, []);
 
-    const styleEntry = getStyleEntry(visualizerMode);
+    /* 设置面板跟随**真正在画的那个**样式，而不是内置那一份。
+     *
+     * issue：切换模组样式时，右侧设置面板不跟着换。根因是这里一直用 `visualizerMode`（内置的
+     * 「回落目标」），而选模组样式只写 `modVisualizerMode` —— 那份从不变化，于是面板停在上一个
+     * 内置样式上，看起来「点了模组但设置没变」。
+     *
+     * `effectiveVisualizerMode` 是发布层与舞台用的同一个合成函数（模组在就取模组，否则取内置），
+     * 用它才能让面板、舞台、发布三者一致。
+     *
+     * 模组样式**没有**本岛的内置面板（面板是各内置样式自己的 React 组件），所以 `getStyleEntry`
+     * 只会回落到 classic 的表；这时用一个「无面板」的中性 entry 更诚实：显示样式名与通用说明，
+     * 而不是给用户一个「流光」的面板却画着模组的画面。 */
+    const effectiveStyleId = effectiveVisualizerMode(state);
+    const activeModStyle = isModStyleMode(effectiveStyleId) ? effectiveStyleId : null;
+    /* 显式标成 `StyleEntry`：`getStyleEntry` 的返回类型是具体的，直接三元会把它窄化成一个
+     * 「一定带 renderSettingsPanel」的联合，于是下面传 `undefined` 时类型对不上（tsc 报
+     * 「missing properties …」）。标成接口本身，可选字段就真的是可选的。 */
+    const styleEntry: StyleEntry = activeModStyle === null
+        ? getStyleEntry(visualizerMode)
+        : {
+            mode: visualizerMode,
+            order: 0,
+            labelKey: '',
+            labelFallback: activeModStyle,
+            thumb: '',
+            // 模组样式没有本岛的内置面板：让下游走「无面板」分支，而不是借一个内置样式的面板。
+            renderSettingsPanel: undefined,
+        };
     /** v0.2.0: does the selected style survive the transparent window, and does it need a downgrade? */
     const styleCompat = getStyleTransparencyCompat(visualizerMode, { isDaylight: state.isDaylightTheme });
     const styleLabel = t(styleEntry.labelKey) || styleEntry.labelFallback;

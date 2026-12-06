@@ -1,17 +1,17 @@
 # Folia 复刻规格
 
 插件跑的是 Folia **自己**的渲染代码，不是按截图重画的仿制品：宿主窗口里加载 Folia 的生产 OBS 浏览器源页面，
-17 种歌词样式、背景、字幕与转场全部是上游原码；插件的活是给这套渲染器喂数据、并在同一页面里注入自己的
+18 种歌词样式、背景、字幕与转场全部是上游原码；插件的活是给这套渲染器喂数据、并在同一页面里注入自己的
 chrome 与设置界面。这套文档说明**它现在是什么样、怎么用、改的时候看哪里**。
 
-事实基线：Folia **0.7.26**（`work/folia/folia-major-main`，AGPL-3.0，只读副本）、**17 种样式**、
+事实基线：Folia **0.7.26**（`work/folia/folia-major-main`，AGPL-3.0，只读副本）、**18 种样式**、
 插件 v0.4.19、SPW 兼容 ≥ 1.19.0。
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
-| [`style-map.md`](style-map.md) | 17 种样式的清单（货架顺序 / mode id / 渲染技术 / tuning 键）、样式注册契约、动感效果表、货架与预览机制、背景系统、主题与字体、随包素材与许可 |
+| [`style-map.md`](style-map.md) | 18 种样式的清单（货架顺序 / mode id / 渲染技术 / tuning 键）、样式注册契约、动感效果表、货架与预览机制、背景系统、主题与字体、随包素材与许可 |
 | [`settings-ui.md`](settings-ui.md) | 「歌词样式」窗口：骨架与颜色令牌、左栏预览与货架、四个 tab 的控件与默认值、构建期裁剪清单、「默认」语义、状态与下发链路 |
 | [`fullscreen-shell.md`](fullscreen-shell.md) | 全屏播放页：层叠顺序、chrome 与自动隐藏、点击分区与播放条、穿透热区上报、开屏与透明、与上游播放页的取舍 |
 | [`runtime-contracts.md`](runtime-contracts.md) | 渲染器契约：`VisualizerSharedProps` 全表、MotionValue、`Line`/`Word` 语义、`GlowWord` 词级动画、音频 0..255 + gamma + 呼吸值、字幕层、样式/歌曲切换、背景、宿主→页面三条流、性能开关 |

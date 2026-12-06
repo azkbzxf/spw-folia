@@ -270,6 +270,14 @@ class TimelineController(timeline: PlaybackTimeline = PlaybackTimeline(),
 - **状态机**：`IDLE` 清 seek、`duration=0`、锚点归零；`BUFFERING` 停在当前时间；`READY` 恢复输出且
   `ended=false`；`ENDED` 锚到 `duration`（未知则保持当前）、`playing=false`。`onIsPlayingChanged(true)` 从当前
   位置恢复，若距结尾 >250 ms 就清掉 `ended`。`reset()` 回初始态（插件 reload / helper 重启）。
+- **启用时的初始播放在播态（issue #16）**：宿主**不保证**插件启用时补发 `onIsPlayingChanged`，所以扩展创建
+  时会主动调一次 `WorkshopApi.Playback.isPlaying()`（SPW ≥ 1.20.0 / API `0.1.0-dev24`；更老的宿主没有这个
+  方法，直接调用是 `AbstractMethodError` 而非 `false`，所以先过版本门再 `runCatching`）。
+  查询结果为 `true` 时走 `onInitialPlaying(true)`：若**已有**位置锚点，原地恢复播放；若**还没有**，只记
+  `pendingInitialPlaying` 待定标记、**不**翻 `playing` —— 此刻 `anchorPosMs` 仍为 0，直接起播会从 0:00 外推，
+  等第一包位置数据到了再硬跳回来（把「阶梯」换成「一次回跳」）。待定标记在下一包 `onPositionUpdated` 里
+  先锚定再起播；任何真实的 `onIsPlayingChanged` 都会清掉它（上游 KDoc 明说查询与回调不是原子操作），
+  `reset()` 也会清。查询失败或返回 `false` 时**什么都不做** —— `false` 不能说明用户主动暂停。
 - **诊断**：`Stats` 记 `updates/seeks/seeksAcked/seeksTimedOut/hardSnaps/softCorrections/rateObservations/
   rateChanges/staleUpdatesIgnored/meanAbsResidualMs/p95/max/lastResidualMs/rate`。
 

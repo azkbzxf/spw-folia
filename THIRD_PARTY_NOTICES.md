@@ -85,7 +85,7 @@ twgl.js），它们没有进入分发的 bundle，但仍在依赖清单里。
 
 | 组件 | 许可证 | 为什么不算分发 |
 | --- | --- | --- |
-| SPW Workshop API `com.github.Moriafly:spw-workshop-api:0.1.0-dev23` | 见上游仓库 | `compileOnly`，运行时由 Salt Player 提供 |
+| SPW Workshop API `com.github.Moriafly:spw-workshop-api:0.1.0-dev24` | 见上游仓库 | `compileOnly`，运行时由 Salt Player 提供 |
 | PF4J 3.12.0 | Apache-2.0 | `compileOnly`，宿主带 PF4J 运行时 |
 | Compose Multiplatform runtime/foundation/ui 1.12.1 | Apache-2.0 | `compileOnly`，宿主拥有 Compose 运行时 |
 | Kotlin stdlib / Kotlin Coroutines | Apache-2.0 | `compileOnly`，宿主自带 |

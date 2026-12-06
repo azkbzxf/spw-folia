@@ -216,12 +216,20 @@ internal object FoliaPlaybackControls {
      */
     fun queueJson(): String? {
         val handles = handles() ?: return null
+        // 队列渲染是增强项：1.20 起队列类型搬进混淆名空间，可能整块拿不到。拿不到就返回 null
+        // （页面保留最后一份快照），**但控制按钮不受影响** —— 那是 `playOrPause` 那一组的事。
+        if (!handles.canRenderQueue) return null
+        val mode = handles.mode ?: return null
+        val randomQueue = handles.randomQueue ?: return null
+        val normalQueue = handles.normalQueue ?: return null
+        val randomIndex = handles.randomIndex ?: return null
+        val normalIndex = handles.normalIndex ?: return null
         return try {
             val state = readQueueState(handles) ?: return null
-            val modeName = (handles.mode.invoke(state) as? Enum<*>)?.name
+            val modeName = (mode.invoke(state) as? Enum<*>)?.name
             val random = modeName == MODE_RANDOM
-            val queue = (if (random) handles.randomQueue else handles.normalQueue).invoke(state)
-            val index = ((if (random) handles.randomIndex else handles.normalIndex).invoke(state) as? Number)?.toInt() ?: -1
+            val queue = (if (random) randomQueue else normalQueue).invoke(state)
+            val index = ((if (random) randomIndex else normalIndex).invoke(state) as? Number)?.toInt() ?: -1
             buildQueueJson(handles, modeName, random, index, queue)
         } catch (t: Throwable) {
             noteFailure("queueJson", t)
@@ -239,10 +247,17 @@ internal object FoliaPlaybackControls {
      * Circle); otherwise remember the current mode and switch to Random.
      */
     private fun invokeShuffle(handles: Handles) {
+        // `modeClass` 是队列那一组的东西：拿不到就没有「随机/循环」这两个枚举常量可用。
+        // 这时退化成单纯报一句，不动播放行为 —— 切歌/暂停仍然照常。
+        val modeClass = handles.modeClass
+        if (modeClass == null) {
+            noteFailure("shuffle", IllegalStateException("queue mode class unavailable on this host"))
+            return
+        }
         val current = currentMode(handles)
         val currentName = (current as? Enum<*>)?.name
         if (currentName == MODE_RANDOM) {
-            val target = rememberedMode.get() ?: modeConstant(handles.modeClass, MODE_CIRCLE)
+            val target = rememberedMode.get() ?: modeConstant(modeClass, MODE_CIRCLE)
             if (target == null) {
                 noteFailure("shuffle", IllegalStateException("PlaybackQueue.Mode.$MODE_CIRCLE not found"))
                 return
@@ -251,7 +266,7 @@ internal object FoliaPlaybackControls {
             FoliaPlugin.logStatic("playback shuffle off -> ${(target as? Enum<*>)?.name ?: MODE_CIRCLE}")
         } else {
             if (current != null) rememberedMode.set(current)
-            val target = modeConstant(handles.modeClass, MODE_RANDOM)
+            val target = modeConstant(modeClass, MODE_RANDOM)
             if (target == null) {
                 noteFailure("shuffle", IllegalStateException("PlaybackQueue.Mode.$MODE_RANDOM not found"))
                 return
@@ -262,7 +277,8 @@ internal object FoliaPlaybackControls {
     }
 
     private fun currentMode(handles: Handles): Any? = try {
-        readQueueState(handles)?.let { handles.mode.invoke(it) }
+        val mode = handles.mode
+        if (mode == null) null else readQueueState(handles)?.let { mode.invoke(it) }
     } catch (t: Throwable) {
         noteFailure("readMode", t)
         null
@@ -270,8 +286,9 @@ internal object FoliaPlaybackControls {
 
     /** Reads the live state: `getPlaybackQueueState().value` (never cached). */
     private fun readQueueState(handles: Handles): Any? {
+        val stateValue = handles.stateValue ?: return null
         val stateFlow = handles.getQueueState.invoke(handles.controller) ?: return null
-        return handles.stateValue.invoke(stateFlow)
+        return stateValue.invoke(stateFlow)
     }
 
     private fun modeConstant(modeClass: Class<*>, name: String): Any? {
@@ -315,10 +332,15 @@ internal object FoliaPlaybackControls {
     }
 
     private fun appendQueueItem(builder: StringBuilder, handles: Handles, entry: Any) {
-        val data = invokeQuietly(handles.itemData, entry)
-        val internalId = (invokeQuietly(handles.itemId, entry) as? Number)?.toInt()
-        val media = data?.takeIf { handles.mediaItemClass.isInstance(it) }
-        val id = (media?.let { invokeQuietly(handles.mediaId, it) } as? String) ?: internalId?.toString() ?: ""
+        val itemData = handles.itemData
+        val itemId = handles.itemId
+        val mediaItemClass = handles.mediaItemClass
+        if (itemData == null || itemId == null || mediaItemClass == null) return
+        val data = invokeQuietly(itemData, entry)
+        val internalId = (invokeQuietly(itemId, entry) as? Number)?.toInt()
+        val media = data?.takeIf { mediaItemClass.isInstance(it) }
+        val id = (media?.let { m -> handles.mediaId?.let { invokeQuietly(it, m) } } as? String)
+            ?: internalId?.toString() ?: ""
         builder.append("{\"id\":").append(Json.str(id))
             .append(",\"title\":").append(Json.str(mediaString(handles.mediaTitle, media)))
             .append(",\"artist\":").append(Json.str(mediaString(handles.mediaArtist, media)))
@@ -326,8 +348,8 @@ internal object FoliaPlaybackControls {
             .append('}')
     }
 
-    private fun mediaString(method: Method, media: Any?): String {
-        if (media == null) return ""
+    private fun mediaString(method: Method?, media: Any?): String {
+        if (media == null || method == null) return ""
         return (invokeQuietly(method, media) as? String) ?: ""
     }
 
@@ -401,36 +423,121 @@ internal object FoliaPlaybackControls {
     private fun resolve(): Handles {
         val (loader, controllerClass) = locateControllerClass()
         val controller = controllerInstance(controllerClass)
-        val stateFlowClass = loadClass(STATE_FLOW_CLASS, loader)
-        val queueStateClass = loadClass(QUEUE_STATE_CLASS, loader)
-        val modeClass = loadClass(QUEUE_MODE_CLASS, loader)
-        // The queue item class is the one genuinely dangerous name: it has no stable source name in
-        // the class file, so recover it from metadata/shape instead of pinning `\u037F`.
-        val queueItemClass = resolveQueueItemClass(loader)
-        val mediaItemClass = loadClass(MEDIA_ITEM_CLASS, loader)
-        val stateMembers = resolveQueueStateMembers(queueStateClass, modeClass)
-        val itemMembers = resolveQueueItemMembers(queueItemClass)
+
+        /* ---- 控制：必需 ----------------------------------------------------------------
+         * 只依赖 `PlaybackController` 上的公开方法。这些名字在 1.19 → 1.20 之间没有变（实测
+         * `javap -p` 1.20.0：playOrPause / previous / next / seekTo(long) / changePlaybackMode /
+         * playMusicAt(int, boolean) 全在）。拿不到才是真的「这个宿主不支持控制」。
+         */
+        val playOrPause = requireMethod(controllerClass, PLAY_OR_PAUSE) { it.parameterCount == 0 }
+        val previous = requireMethod(controllerClass, PREVIOUS) { it.parameterCount == 0 }
+        val next = requireMethod(controllerClass, NEXT) { it.parameterCount == 0 }
+        val seekTo = requireMethod(controllerClass, SEEK_TO) { method ->
+            method.parameterCount == 1 && method.parameterTypes[0].let { isLongType(it) }
+        }
+        val playMusicAt = requireMethod(controllerClass, PLAY_MUSIC_AT) { method ->
+            method.parameterCount == 2 &&
+                method.parameterTypes[0].let { isIntType(it) } &&
+                method.parameterTypes[1].let { isBooleanType(it) }
+        }
+
+        /* ---- 队列：尽力而为 ------------------------------------------------------------
+         * 1.20 起 `com.xuncorp.spc.core.queue` 整包消失，队列状态类型搬进了混淆名空间
+         * （`getPlaybackQueueState()` 返回 `StateFlow<androidx.compose.ui.?<PiscesMediaItem>>`）。
+         * 这一段过去是硬前置，`loadClass(QUEUE_STATE_CLASS)` 一抛就把控制也带走了。现在整块
+         * 包在 runCatching 里：解析不出来就当作「这个宿主不画队列」，控制照常。
+         */
+        val queue = runCatching { resolveQueueHandles(loader, controllerClass) }
+            .getOrElse { failure ->
+                noteFailure("queue handles unavailable; controls stay enabled", failure)
+                QueueHandles()
+            }
+
+        val modeClass = queue.modeClass
+        val changePlaybackMode = requireMethod(controllerClass, CHANGE_PLAYBACK_MODE) { method ->
+            // 有 mode 类型就按类型挑；没有就按「一个参数」挑 —— 换模式是控制行为，不该因为
+            // 队列类型认不出而整条失效。
+            method.parameterCount == 1 && (modeClass == null || method.parameterTypes[0].let { parameter ->
+                parameter == modeClass || parameter.isAssignableFrom(modeClass) || modeClass.isAssignableFrom(parameter)
+            })
+        }
 
         return Handles(
             loader = loader,
             controller = controller,
             getQueueState = requireMethod(controllerClass, GET_QUEUE_STATE) { it.parameterCount == 0 },
-            playOrPause = requireMethod(controllerClass, PLAY_OR_PAUSE) { it.parameterCount == 0 },
-            previous = requireMethod(controllerClass, PREVIOUS) { it.parameterCount == 0 },
-            next = requireMethod(controllerClass, NEXT) { it.parameterCount == 0 },
-            seekTo = requireMethod(controllerClass, SEEK_TO) { method ->
-                method.parameterCount == 1 && method.parameterTypes[0].let { isLongType(it) }
-            },
-            changePlaybackMode = requireMethod(controllerClass, CHANGE_PLAYBACK_MODE) { method ->
-                method.parameterCount == 1 && method.parameterTypes[0].let { parameter ->
-                    parameter == modeClass || parameter.isAssignableFrom(modeClass) || modeClass.isAssignableFrom(parameter)
-                }
-            },
-            playMusicAt = requireMethod(controllerClass, PLAY_MUSIC_AT) { method ->
-                method.parameterCount == 2 &&
-                    method.parameterTypes[0].let { isIntType(it) } &&
-                    method.parameterTypes[1].let { isBooleanType(it) }
-            },
+            playOrPause = playOrPause,
+            previous = previous,
+            next = next,
+            seekTo = seekTo,
+            changePlaybackMode = changePlaybackMode,
+            playMusicAt = playMusicAt,
+            stateFlowClass = queue.stateFlowClass,
+            stateValue = queue.stateValue,
+            queueStateClass = queue.queueStateClass,
+            modeClass = queue.modeClass,
+            queueItemClass = queue.queueItemClass,
+            mediaItemClass = queue.mediaItemClass,
+            mode = queue.mode,
+            normalQueue = queue.normalQueue,
+            normalIndex = queue.normalIndex,
+            randomQueue = queue.randomQueue,
+            randomIndex = queue.randomIndex,
+            itemId = queue.itemId,
+            itemData = queue.itemData,
+            mediaId = queue.mediaId,
+            mediaTitle = queue.mediaTitle,
+            mediaArtist = queue.mediaArtist,
+            mediaAlbum = queue.mediaAlbum,
+        )
+    }
+
+    /** 队列渲染需要的那一组；任何一项解析失败都留 null（[Handles.canRenderQueue] 据此判断）。 */
+    private class QueueHandles(
+        val stateFlowClass: Class<*>? = null,
+        val stateValue: Method? = null,
+        val queueStateClass: Class<*>? = null,
+        val modeClass: Class<*>? = null,
+        val queueItemClass: Class<*>? = null,
+        val mediaItemClass: Class<*>? = null,
+        val mode: Method? = null,
+        val normalQueue: Method? = null,
+        val normalIndex: Method? = null,
+        val randomQueue: Method? = null,
+        val randomIndex: Method? = null,
+        val itemId: Method? = null,
+        val itemData: Method? = null,
+        val mediaId: Method? = null,
+        val mediaTitle: Method? = null,
+        val mediaArtist: Method? = null,
+        val mediaAlbum: Method? = null,
+    )
+
+    private fun resolveQueueHandles(loader: ClassLoader, controllerClass: Class<*>): QueueHandles {
+        val stateFlowClass = loadClass(STATE_FLOW_CLASS, loader)
+        /* 队列状态类型：**按形状定位，不按名字**。
+         *
+         * 1.19.x 它是 `com.xuncorp.spc.core.queue.PlaybackQueueState`（一个稳定的业务名）；
+         * 1.20 那个包整个消失，类型搬进了混淆名空间（`androidx.compose.ui.<单字符>`），
+         * 于是 `loadClass(QUEUE_STATE_CLASS)` 抛 `ClassNotFoundException` —— 旧代码把这一步
+         * 当硬前置，连带把播放控制也带走了。
+         *
+         * 定位方式：`PlaybackController.getPlaybackQueueState()` 的**泛型返回类型**
+         * （`StateFlow<X<...>>`）就是队列状态类型。这条路径不依赖任何名字，只要宿主还暴露
+         * 这个 getter —— 那是它自己的公开 API。
+         *
+         * 拿不到时退回旧的固定名字（1.19.x 仍然有效）。 */
+        val queueStateClass = resolveQueueStateClass(loader, controllerClass)
+            ?: loadClass(QUEUE_STATE_CLASS, loader)
+        /* 队列模式枚举同理：1.20 里它是状态类的一个嵌套类型，名字也混淆了。
+         * `changePlaybackMode` 只需要一个「枚举常量」，按 `Enum` 找就够了。 */
+        val modeClass = resolveQueueModeClass(loader, controllerClass, queueStateClass)
+            ?: loadClass(QUEUE_MODE_CLASS, loader)
+        val queueItemClass = resolveQueueItemClass(loader, queueStateClass)
+        val mediaItemClass = loadClass(MEDIA_ITEM_CLASS, loader)
+        val stateMembers = resolveQueueStateMembers(queueStateClass, modeClass)
+        val itemMembers = resolveQueueItemMembers(queueItemClass)
+        return QueueHandles(
             stateFlowClass = stateFlowClass,
             stateValue = requireMethod(stateFlowClass, "getValue") { it.parameterCount == 0 },
             queueStateClass = queueStateClass,
@@ -468,7 +575,103 @@ internal object FoliaPlaybackControls {
      * Throws only when all three fail, i.e. when the host genuinely renamed the package — the caller
      * then reports the failure without permanently disabling the feature (see [noteFailure]).
      */
-    private fun resolveQueueItemClass(loader: ClassLoader): Class<*> {
+    /**
+     * 从 `PlaybackController.getPlaybackQueueState()` 的**泛型返回类型**里取出队列状态类。
+     *
+     * `StateFlow<内层>`，而内层在 1.20 是 `androidx.compose.ui.<单字符><PiscesMediaItem>`。
+     * 用 `genericReturnType` 拿参数化类型，取第一个实参；它要么是 `Class`（1.19 的直接类型），
+     * 要么是 `ParameterizedType`（1.20 的包装类型），两种都取「最外层那个类」。
+     *
+     * 解析不出来返回 null，调用方退回固定名。绝不抛。
+     */
+    private fun resolveQueueStateClass(loader: ClassLoader, controllerClass: Class<*>): Class<*>? {
+        val getter = controllerClass.declaredMethods.firstOrNull { method ->
+            method.name == GET_QUEUE_STATE && method.parameterCount == 0
+        } ?: run {
+            FoliaPlugin.logStatic("queue state: no $GET_QUEUE_STATE() on ${controllerClass.name}")
+            return null
+        }
+        val generic = getter.genericReturnType
+        val inner = (generic as? java.lang.reflect.ParameterizedType)?.actualTypeArguments?.firstOrNull()
+        if (inner == null) {
+            FoliaPlugin.logStatic(
+                "queue state: ${getter.name} has no generic argument (rawType=${getter.returnType.name})"
+            )
+            return null
+        }
+        val resolved = when (inner) {
+            is Class<*> -> inner
+            is java.lang.reflect.ParameterizedType -> inner.rawType as? Class<*>
+            else -> null
+        }
+        if (resolved == null || resolved.name == "java.lang.Object") {
+            FoliaPlugin.logStatic("queue state: generic argument not a class ($inner)")
+            return null
+        }
+        return resolved
+    }
+
+    /**
+     * 队列模式枚举：状态类里第一个「返回枚举、无参」的 getter 的返回类型。
+     *
+     * 1.19.x 是 `PlaybackQueue$Mode`（固定名，直接 load）；1.20 它是状态类的嵌套类型，
+     * 名字被混淆，只能从状态类的成员形状反推。找不到返回 null，调用方退回固定名。
+     */
+    private fun resolveQueueModeClass(
+        loader: ClassLoader,
+        controllerClass: Class<*>,
+        stateClass: Class<*>,
+    ): Class<*>? = runCatching {
+        stateClass.declaredMethods.firstOrNull { method ->
+            method.parameterCount == 0 && method.returnType.isEnum
+        }?.returnType
+    }.getOrNull()
+
+    private fun resolveQueueItemClass(loader: ClassLoader, stateClassForItems: Class<*>?): Class<*> {
+        /* 队列元素类型：**从状态类的集合字段推导**，不依赖任何包名。
+         *
+         * 旧实现从 `com.xuncorp.spc.core.queue` 这个包名开始找（1.19 的布局），1.20 整包消失后
+         * 它就一路退到 `QUEUE_ITEM_CLASS_FALLBACK` 并抛 `ClassNotFoundException` ——
+         * 真机日志里那句 `ClassNotFoundException: com.xuncorp.spc.core.queue.\u037F` 就是这里。
+         *
+         * 队列状态类有一个 `List<元素>` 字段（当前队列）。取它的 `actualTypeArguments[0]` 就是
+         * 元素类型 —— 语义（「队列是什么的列表」）而不是名字。
+         *
+         * 顺序：① 状态类的 List 泛型实参 → ② 旧的包扫描（1.19 布局，仍然有效）→ ③ 固定名兜底。
+         */
+        val fromState = stateClassForItems?.let { stateClass ->
+            stateClass.declaredFields.firstNotNullOfOrNull { field ->
+                if (!java.util.List::class.java.isAssignableFrom(field.type)) {
+                    null
+                } else {
+                    /* 1.20 的队列字段是 `List<androidx.compose.ui.?<E>>` —— 元素被包在一个
+                     * **泛型包装类**里，`E` 在运行时被擦成 `Object`。
+                     *
+                     * 实测（`javap` + 反射，见 `.scratch/QueueProbe2.java`）：
+                     * ```
+                     * field  ?  : java.util.List   generic = java.util.List<androidx.compose.ui.?<E>>
+                     * ```
+                     * 所以取 `actualTypeArguments[0]` 得到的正是**那个包装类** `androidx.compose.ui.?`，
+                     * 它自己带 `int` + `Object` 两个字段 —— 与 `looksLikeQueueItem` 的判据吻合。
+                     *
+                     * 以前这里写的是 `firstOrNull() as? Class<*> ?: 空`，遇到 `ParameterizedType`
+                     * 就返回 null；运行时日志因此是 `queue element type not found`。
+                     * 现在把 `ParameterizedType` 的 `rawType` 也当成候选。 */
+                    val argument = (field.genericType as? java.lang.reflect.ParameterizedType)
+                        ?.actualTypeArguments?.firstOrNull()
+                    when (argument) {
+                        is Class<*> -> argument
+                        is java.lang.reflect.ParameterizedType -> argument.rawType as? Class<*>
+                        else -> null
+                    }
+                }
+            }
+        }
+        if (fromState != null && looksLikeQueueItem(fromState)) {
+            logResolve("queue-item", "${fromState.name} (List element of the queue state)")
+            return fromState
+        }
+
         // 1a. Source name resolved directly (R8 sometimes keeps the original for non-obfuscated members).
         val direct = runCatching {
             Class.forName("$QUEUE_PACKAGE.$QUEUE_ITEM_ORIGINAL_NAME", false, loader)
@@ -496,10 +699,20 @@ internal object FoliaPlaybackControls {
             return byShape
         }
 
-        // 3. Last resort: the historical pinned id.
-        val fallback = loadClass(QUEUE_ITEM_CLASS_FALLBACK, loader)
-        logResolve("queue-item", "${fallback.name} (pinned fallback id)")
-        return fallback
+        /* 3. Last resort: the historical pinned id.
+         *
+         * **不再抛**：以前这里直接 `loadClass(...)`，1.20 上必然抛 `ClassNotFoundException`，
+         * 而它在 `resolveQueueHandles` 的 `runCatching` 里把**整块队列**判成不可用（真机日志：
+         * `ClassNotFoundException: com.xuncorp.spc.core.queue.\u037F`）。返回 null 让调用方
+         * 按「这个宿主没有队列可画」处理，比抛异常语义准确。 */
+        val fallback = runCatching { loadClass(QUEUE_ITEM_CLASS_FALLBACK, loader) }.getOrNull()
+        if (fallback != null && looksLikeQueueItem(fallback)) {
+            logResolve("queue-item", "${fallback.name} (pinned fallback id)")
+            return fallback
+        }
+        throw ClassNotFoundException(
+            "queue element type not found (state class fields, source name, metadata and shape all missed)"
+        )
     }
 
     /**
@@ -546,13 +759,22 @@ internal object FoliaPlaybackControls {
         if (type.isInterface || type.isEnum) return false
         if (Modifier.isAbstract(type.modifiers)) return false
         val fields = HostMemberResolver.declaredFields(type)
-        if (fields.size != 2) return false
+        /* 「队列元素」的形状：带一个 int 与一个对象引用。
+         *
+         * 以前要求**恰好 2 个字段** —— 那是 1.19 `PlaybackQueueItem(index, data)` 的形状。
+         * 1.20 的元素类型名字被混淆、字段也可能多一个（比如 id），于是这条判据会把**正确**的
+         * 类型判掉，真机日志就是 `queue element type not found`。
+         *
+         * 放宽到「至少 2 个字段，且同时含 int 与 Object」：那仍然是数据类元素的充分特征，
+         * 但不再依赖字段总数。误判风险由调用方「先按状态类 List 泛型取、再退回扫描」的顺序兜住 ——
+         * 泛型能拿到时根本走不到这里。 */
+        if (fields.size < 2) return false
         val hasInt = fields.any { HostMemberResolver.isIntReturn(it.type) }
         val hasObject = fields.any { !it.type.isPrimitive && it.type == Any::class.java }
         if (!hasInt || !hasObject) return false
-        // A Kotlin data class ships the static self-typed `copy` bridge; requiring it keeps a
-        // coincidentally-shaped class from being mistaken for the queue element.
-        return HostMemberResolver.selfTypedFactory(type) != null || HostMemberResolver.constructorOf(type, 2) != null
+        return HostMemberResolver.selfTypedFactory(type) != null ||
+            HostMemberResolver.constructorOf(type, fields.size) != null ||
+            HostMemberResolver.constructorOf(type, 2) != null
     }
 
     /** Getter set of the queue state, recovered without relying on its obfuscated accessor names. */
@@ -811,14 +1033,54 @@ internal object FoliaPlaybackControls {
         method.parameterCount == 0 &&
             (modeClass.isAssignableFrom(method.returnType) || Enum::class.java.isAssignableFrom(method.returnType))
 
+    /**
+     * 给单元测试用的探针：对给定的宿主类加载器解析一次，返回**能拿到的角色**摘要。
+     *
+     * 为什么需要它：队列解析原本只在真机点播时才跑，于是「1.20 上队列能不能解析」这件事既没有
+     * 自动化覆盖，也没有便宜的手工验证手段 —— 只能反复装机、点播放、翻日志。这个入口让
+     * `FoliaPlaybackControlsTest` 直接对着真实宿主 jar 断言。
+     *
+     * 返回值是 `Map<String, String>`（角色 → 结果），**永远不抛**：解析失败就是少了几个键，
+     * 那正是要断言的东西。
+     */
+    internal fun probeRoles(loader: ClassLoader): Map<String, String> = runCatching {
+        val controllerClass = Class.forName(CONTROLLER_CLASS, false, loader)
+        val result = LinkedHashMap<String, String>()
+        val controller = runCatching { controllerInstance(controllerClass) }.getOrNull()
+        result["controller"] = if (controller != null) "ok" else "missing"
+        for ((role, name) in listOf(
+            "playOrPause" to PLAY_OR_PAUSE,
+            "previous" to PREVIOUS,
+            "next" to NEXT,
+            "seekTo" to SEEK_TO,
+        )) {
+            result[role] = runCatching {
+                controllerClass.declaredMethods.firstOrNull { it.name == name }?.let { "ok" } ?: "missing"
+            }.getOrDefault("missing")
+        }
+        val stateFlowClass = runCatching { loadClass(STATE_FLOW_CLASS, loader) }.getOrNull()
+        result["stateFlow"] = if (stateFlowClass != null) "ok" else "missing"
+        val queueState = runCatching { resolveQueueStateClass(loader, controllerClass) }.getOrNull()
+        result["queueState"] = queueState?.name ?: "missing"
+        val mode = queueState?.let { runCatching { resolveQueueModeClass(loader, controllerClass, it) }.getOrNull() }
+        result["queueMode"] = mode?.name ?: "missing"
+        result
+    }.getOrElse { failure -> mapOf("error" to (failure.message ?: failure::class.java.name)) }
+
     // -------------------------------------------------------------------------- logging ----
 
     private fun logResolved(handles: Handles) {
+        // 1.20 起队列那一组可能是空的（见 Handles 的注释）。日志据此分开写，免得 `null.name` 炸掉
+        // 一条本该只是「信息」的行。
+        val queue = if (!handles.canRenderQueue) {
+            "queue=unavailable (controls only)"
+        } else {
+            "queueState=${handles.queueStateClass?.name} modeClass=${handles.modeClass?.name} " +
+                "itemClass=${handles.queueItemClass?.name} mediaClass=${handles.mediaItemClass?.name} " +
+                "stateValue=${handles.stateFlowClass?.name}.getValue()"
+        }
         FoliaPlugin.logStatic(
-            "playback controls ready: loader=${handles.loader} controller=${handles.controller.javaClass.name} " +
-                "queueState=${handles.queueStateClass.name} modeClass=${handles.modeClass.name} " +
-                "itemClass=${handles.queueItemClass.name} mediaClass=${handles.mediaItemClass.name} " +
-                "stateValue=${handles.stateFlowClass.name}.getValue()"
+            "playback controls ready: loader=${handles.loader} controller=${handles.controller.javaClass.name} $queue"
         )
     }
 
@@ -848,7 +1110,21 @@ internal object FoliaPlaybackControls {
 
     // -------------------------------------------------------------------------- handles ----
 
-    /** Immutable handle set; resolved once and published through [handlesCache]. */
+    /**
+     * Immutable handle set; resolved once and published through [handlesCache].
+     *
+     * ## 控制与队列解耦（SPW 1.20 起的硬要求）
+     *
+     * 1.20 把队列状态类型从 `com.xuncorp.spc.core.queue.PlaybackQueueState` 搬进了混淆包
+     * （`PlaybackController.getPlaybackQueueState()` 现在的返回类型是 `StateFlow<androidx.compose.ui.?<PiscesMediaItem>>`），
+     * 那个包名**整个不存在了**。旧实现把它当必需项，于是 `Class.forName` 抛
+     * `ClassNotFoundException`、整个 resolve 失败、`playOrPause` 一起拿不到 —— 用户看到的是
+     * 「folia 模式里任何播放控制都点不动」。
+     *
+     * 正确的分界是：**控制靠 `PlaybackController` 上的公开方法**（`playOrPause` / `previous` /
+     * `next` / `seekTo` …，这些在 1.20 里名字都没变），**队列只是渲染用的增强项**。所以上面那些
+     * 是必需的，下面 `queue*` 一组可空：拿不到就不画队列，但按钮照常工作。
+     */
     private class Handles(
         val loader: ClassLoader,
         val controller: Any,
@@ -859,22 +1135,29 @@ internal object FoliaPlaybackControls {
         val seekTo: Method,
         val changePlaybackMode: Method,
         val playMusicAt: Method,
-        val stateFlowClass: Class<*>,
-        val stateValue: Method,
-        val queueStateClass: Class<*>,
-        val modeClass: Class<*>,
-        val queueItemClass: Class<*>,
-        val mediaItemClass: Class<*>,
-        val mode: Method,
-        val normalQueue: Method,
-        val normalIndex: Method,
-        val randomQueue: Method,
-        val randomIndex: Method,
-        val itemId: Method,
-        val itemData: Method,
-        val mediaId: Method,
-        val mediaTitle: Method,
-        val mediaArtist: Method,
-        val mediaAlbum: Method,
-    )
+        /** 队列部分：任何一项为 null 就整块跳过，不影响上面的控制方法。 */
+        val stateFlowClass: Class<*>?,
+        val stateValue: Method?,
+        val queueStateClass: Class<*>?,
+        val modeClass: Class<*>?,
+        val queueItemClass: Class<*>?,
+        val mediaItemClass: Class<*>?,
+        val mode: Method?,
+        val normalQueue: Method?,
+        val normalIndex: Method?,
+        val randomQueue: Method?,
+        val randomIndex: Method?,
+        val itemId: Method?,
+        val itemData: Method?,
+        val mediaId: Method?,
+        val mediaTitle: Method?,
+        val mediaArtist: Method?,
+        val mediaAlbum: Method?,
+    ) {
+        /** 队列渲染能不能用：少了任何一项就当没有，而不是抛。 */
+        val canRenderQueue: Boolean
+            get() = stateValue != null && normalQueue != null && normalIndex != null &&
+                randomQueue != null && randomIndex != null && itemId != null && itemData != null &&
+                mediaId != null && mediaTitle != null && mediaArtist != null && mediaAlbum != null
+    }
 }

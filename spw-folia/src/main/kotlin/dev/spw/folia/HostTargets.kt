@@ -50,6 +50,18 @@ internal object HostTargets {
             /** Lowest host release whose flyout/layout this plugin targets. */
             val MIN_SUPPORTED = Version(1, 19, 0)
 
+            /**
+             * First host release that has `WorkshopApi.Playback.isPlaying()` (API `0.1.0-dev24`).
+             *
+             * It matters that this is a **version gate and not a `runCatching` alone**: the method was
+             * added as `public abstract boolean isPlaying()` with no default body (verified with
+             * `javap -p` on the published jars — dev23 has no such method, dev24 declares it abstract).
+             * The API is `compileOnly`, so on an older host the interface simply does not have it and a
+             * direct call raises `AbstractMethodError`, which would escape `FoliaPlaybackExtension`'s
+             * `init {}` and can take the whole PF4J extension down with it.
+             */
+            val INITIAL_PLAYING_QUERY = Version(1, 20, 0)
+
             private val PATTERN = Regex("""^\s*(\d+)\.(\d+)(?:\.(\d+))?""")
 
             fun parse(text: String?): Version? {
@@ -115,6 +127,7 @@ internal object HostTargets {
     private const val COMPOSER = "androidx.compose.runtime.Composer"
     private const val FUNCTION0 = "kotlin.jvm.functions.Function0"
     private const val FUNCTION2 = "kotlin.jvm.functions.Function2"
+    private const val OBJECT = "java.lang.Object"
     private const val MUTABLE_STATE = "Landroidx/compose/runtime/MutableState;"
 
     /**
@@ -482,7 +495,13 @@ internal object HostTargets {
         // The hook indexes the callback arguments with these, so an out-of-range index is just as
         // unusable as a wrong class name — reject it before anything is registered.
         if (target.scopeParameter !in target.addItemsParams.indices) return false
-        if (target.popupParameter !in target.addItemsParams.indices) return false
+        /* `popupParameter` 从 SPW 1.20 起是可选的（-1）：那个版本的 builder 不再接收 popup state，
+         * 见 `HostMenuDiscovery` 第 6–7 步。这里不能要求它一定在范围内 —— 那会把 1.20 上唯一正确
+         * 的候选判成失败（实测日志：`candidate failed validation: androidx.compose.ui.ཌྷ.Ϳ ...`，
+         * 参数表与服务全对，只因 popup 缺席）。
+         *
+         * 纪律不变：**要么 -1，要么必须落在范围内**。其它值（越界但不是 -1）仍然是坏数据。 */
+        if (target.popupParameter != -1 && target.popupParameter !in target.addItemsParams.indices) return false
         if (target.addItemsParams[target.scopeParameter] != target.scopeClass) return false
 
         val menuClass = Class.forName(target.menuClass)
@@ -493,13 +512,21 @@ internal object HostTargets {
 
         val scopeClass = Class.forName(target.scopeClass)
         if (!scopeClass.isInterface) return false
+        /* bridge 的形状：静态、第一参数是 scope 自己、**最后两个是 `(int, Object)`**（Kotlin 默认参数
+         * 尾部）、返回 void。
+         *
+         * 以前这里写「恰好 3 个参数（scope, Function0, Function2）」—— 那是**接口方法**的形状，不是
+         * `item$default` 的。1.19 上 `item$default` 就已经是 5 个参数，1.20 变成 10 个
+         * `(scope, Function2, Function0, Modifier, Function2, Function2, Z, Z, int, Object)`。
+         * 写死 3 会让每个版本的验证都失败，而失败的后果是**正确的候选被丢掉**。 */
         val bridge = scopeClass.declaredMethods.firstOrNull { m ->
+            val params = m.parameterTypes
             m.name == target.scopeBridge &&
                 java.lang.reflect.Modifier.isStatic(m.modifiers) &&
-                m.parameterTypes.size == 3 &&
-                m.parameterTypes[0] == scopeClass &&
-                m.parameterTypes[1].name == FUNCTION0 &&
-                m.parameterTypes[2].name == FUNCTION2
+                params.size >= 4 &&
+                params[0] == scopeClass &&
+                params[params.size - 1].name == OBJECT &&
+                params[params.size - 2] == Integer.TYPE
         } ?: return false
         bridge.returnType == Void.TYPE
     }.getOrDefault(false)

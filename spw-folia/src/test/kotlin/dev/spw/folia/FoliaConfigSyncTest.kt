@@ -220,7 +220,7 @@ class FoliaConfigSyncTest {
             sync.showProblemButton,
         )
         assertEquals(
-            "打开过渡动画 defaults to off",
+            "打开过渡动画 defaults to on",
             FoliaConfigSyncAccess.defaultTransitionAnimation,
             sync.transitionAnimation,
         )
@@ -565,7 +565,7 @@ private object FoliaConfigSyncAccess {
     const val defaultShowProblemButton = false
 
     /** Mirrors `FoliaConfigSync.DEFAULT_TRANSITION_ANIMATION`. */
-    const val defaultTransitionAnimation = false
+    const val defaultTransitionAnimation = true
 
     /** Mirrors `FoliaConfigSync.DEFAULT_PREVIEW_ANIMATION`. */
     const val defaultPreviewAnimation = true

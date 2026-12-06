@@ -52,12 +52,20 @@ echo "backup: $BACKUP"
 # That is what happened on 2026-11-17: a reinstall wiped 4 installed mods and the only copies
 # left were whichever bundles happened to sit in a scratch dir. Mods are user data; the plugin
 # directory is ours. Carry them over.
-MODS_CARRY=""
+#
+# ⚠️ Copy them OUT to a staging dir first. An earlier version of this block remembered the path
+# (`MODS_CARRY="$old/mods"`) and copied from it AFTER the `rm -rf` above — so the source was already
+# gone and the copy silently restored nothing. `cp` then saw an empty source and exited 0, which is
+# exactly the shape of failure this repo keeps paying for: a green log, no mods.
+MODS_STAGE=""
+## Include `$DEST` itself: reinstalling the SAME version is the common case (install-local.sh is the
+## inner loop of every fix), and skipping it here is why the first version of this block found no
+## source and restored nothing — measured: 7 mods in, 0 out, no `carried` line.
 shopt -s nullglob
-for old in "$PLUGINS/${PLUGIN_ID}-"*; do
-  if [ "$old" = "$DEST" ]; then continue; fi
+for old in "$DEST" "$PLUGINS/${PLUGIN_ID}-"*; do
   if [ -d "$old/mods" ] && [ -n "$(ls -A "$old/mods" 2>/dev/null)" ]; then
-    MODS_CARRY="$old/mods"
+    MODS_STAGE="$(mktemp -d)"
+    cp -a "$old/mods/." "$MODS_STAGE/"
     break
   fi
 done
@@ -85,10 +93,16 @@ mkdir -p "$DEST"
 
 # Restore the carried mods BEFORE the package is extracted, so a package that ever ships a
 # `mods/` payload cannot clobber them (it does not today; this order keeps it that way).
-if [ -n "$MODS_CARRY" ]; then
+if [ -n "$MODS_STAGE" ]; then
   mkdir -p "$DEST/mods"
-  cp -a "$MODS_CARRY/." "$DEST/mods/"
-  echo "carried over mods: $(ls "$DEST/mods" | tr '\n' ' ')"
+  cp -a "$MODS_STAGE/." "$DEST/mods/"
+  rm -rf "$MODS_STAGE"
+  carried="$(ls "$DEST/mods" 2>/dev/null | tr '\n' ' ')"
+  if [ -z "$carried" ]; then
+    echo "WARNING: carried-over mods ended up empty — the user's mods were NOT restored" >&2
+  else
+    echo "carried over mods: $carried"
+  fi
 fi
 
 python - "$SPMOD" "$DEST" <<'PY'

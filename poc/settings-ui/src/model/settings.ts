@@ -53,6 +53,7 @@ import { DEFAULT_MACHI_TUNING } from '@/components/visualizer/machi/types';
  * style's own `normalizeMachiQuality` — imported rather than reimplemented (see normalizeStyleTunings). */
 import { normalizeMachiTuning } from '@/components/visualizer/machi/machiTuning';
 import { DEFAULT_NEBBIA_TUNING } from '@/components/visualizer/nebbia/types';
+import { DEFAULT_METAPHOR_TUNING } from '@/components/visualizer/metaphor/types';
 
 export type StyleMode =
     | 'sonnet'
@@ -64,6 +65,8 @@ export type StyleMode =
     | 'machi'
     /** 0.7.25 雾笺: order 29, writing the lyrics on a fogged-up bus window. */
     | 'nebbia'
+    /** 0.7.29 隐喻: order 29.5, ink metaballs + halftone screen, hard-cut camera shots per sung word. */
+    | 'metaphor'
     | 'classic'
     | 'cadenza'
     | 'partita'
@@ -112,6 +115,7 @@ export const STYLE_TUNING_DEFAULTS: Record<StyleMode, Record<string, unknown>> =
     hanabi: { ...DEFAULT_HANABI_TUNING },
     machi: { ...DEFAULT_MACHI_TUNING },
     nebbia: { ...DEFAULT_NEBBIA_TUNING },
+    metaphor: { ...DEFAULT_METAPHOR_TUNING },
     classic: { ...DEFAULT_CLASSIC_TUNING },
     cadenza: { ...DEFAULT_CADENZA_TUNING },
     partita: { ...DEFAULT_PARTITA_TUNING },
@@ -133,6 +137,7 @@ export const STYLE_TUNING_KEYS: Record<StyleMode, string> = {
     hanabi: 'hanabiTuning',
     machi: 'machiTuning',
     nebbia: 'nebbiaTuning',
+    metaphor: 'metaphorTuning',
     classic: 'classicTuning',
     cadenza: 'cadenzaTuning',
     partita: 'partitaTuning',
@@ -155,19 +160,51 @@ export const BACKGROUND_TUNING_DEFAULTS: Record<'monet' | 'nomand' | 'latent' | 
 
 /** The shelf order of `model/styles.tsx` (each entry's `order` ascending). Duplicated here because
  *  `styles.tsx` imports `StyleMode` from this module — a value import back would be a cycle.
- *  `styles.tsx` asserts the two lists agree at module load. */
+ *  `styles.tsx` asserts the two lists agree at module load.
+ *
+ *  货架顺序 = 上游 `order` 升序（每个样式目录下的 `entry.tsx`）。0.7.29 新增 `metaphor`
+ *  （隐喻，上游 `order: 29.5`），因此紧跟在 `nebbia`(29) 之后、`classic`(30) 之前。**这份清单与上游
+ *  `BUILTIN_VISUALIZER_MODES` 必须一一对应且同序** —— 不同步的后果是打开设置页白屏
+ *  （`styles.tsx` 模块加载期就 throw），见 `model/modStyles.ts` 文件头。 */
 export const STYLE_MODE_SHELF_ORDER: StyleMode[] = [
-    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'classic', 'cadenza', 'partita',
-    'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
+    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'metaphor', 'classic', 'cadenza',
+    'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
 ];
 
 /** 0.7.22 随机歌词样式's default pool: every style ticked, in Folia's shelf order. */
 export const DEFAULT_RANDOM_VISUALIZER_MODES: StyleMode[] = [...STYLE_MODE_SHELF_ORDER];
 
-/** Keeps only known styles, in shelf order; an empty selection means "everything". */
+/**
+ * 模组样式的 id 形状（`mod:<modId>:<vizId>`）。
+ *
+ * 这里**刻意只做形状判断**，不查「这个模组还装着吗」：`normalizeRandomModes` 是纯函数，而
+ * 设置树（含模组清单）是异步注入的 —— 在清单到达之前把池子里的模组项全部清掉，会让用户的随机
+ * 池在每次打开设置页时先被清空一次再被「补回」（而且补不回，因为写入是持久的）。「装了没有」
+ * 由 `modIsUsable` 在渲染货架时判断，那里有清单。
+ */
+const MOD_STYLE_ID_SHAPE = /^mod:[^:]+:.+$/;
+
+/**
+ * 把一份可能含模组样式的随机池归一化：内置样式按货架顺序排前，模组样式按原顺序跟后。
+ *
+ * 上一版只保留 [STYLE_MODE_SHELF_ORDER] 里的内置项，于是 **模组样式会被静默丢弃** ——
+ * 用户在池子里勾了模组样式，重开设置页就没了，而且随机永远不会抽到它。
+ * 现在内置在前（保持用户熟悉的顺序）、模组在后（保持用户勾选的相对顺序），两类都不丢。
+ *
+ * 空选择仍然等于「全内置」：与上游 `normalizeRandomVisualizerModes` 的语义一致
+ * （`pool.length > 0 ? ... : 全量`），否则清空池子会变成「什么都不抽」。
+ */
 export const normalizeRandomModes = (value: unknown): StyleMode[] => {
-    const selected = new Set(Array.isArray(value) ? value : []);
-    const modes = STYLE_MODE_SHELF_ORDER.filter(mode => selected.has(mode));
+    const selected = new Set(Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
+    const builtin = STYLE_MODE_SHELF_ORDER.filter(mode => selected.has(mode));
+    // 模组的相对顺序取用户传进来的顺序，不按字母排：那是他自己勾出来的顺序。
+    const mods: StyleMode[] = [];
+    for (const item of selected) {
+        if (!MOD_STYLE_ID_SHAPE.test(item)) continue;
+        if (mods.includes(item as StyleMode)) continue;
+        mods.push(item as StyleMode);
+    }
+    const modes = [...builtin, ...mods];
     return modes.length > 0 ? modes : [...STYLE_MODE_SHELF_ORDER];
 };
 
@@ -373,6 +410,21 @@ interface SettingsState {
     isDaylightTheme: boolean;
     setIsDaylightTheme: (value: boolean) => void;
 
+    /**
+     * 本地图片取色的**版本号**：每应用/清除一次本地取色就 +1。
+     *
+     * 为什么需要它：取色结果存在 localStorage 里，而发布器只订阅 store
+     * （`useConfigPublisher` 的 `useSettingsStore.subscribe`）。不碰 store 的话，新颜色要等到用户
+     * 下次改任何设置才会生效 —— 用户看到的是「选了图，画面没变」。
+     *
+     * 这个字段是发布器**真正需要的信号**（「取色结果变了，重算主题」），不是一个凑数的脏标记：
+     * `localTheme.ts` 在写完颜色后调用 `bumpLocalThemeRevision()`，发布器读它时会重新解析颜色。
+     *
+     * 不持久化：它只是本次会话内的失效信号，重启后颜色从 localStorage 读、版本号归零即可。
+     */
+    localThemeRevision: number;
+    bumpLocalThemeRevision: () => void;
+
     /** v0.4.17 (issue #18 item 2): 「显示播放条」now belongs to this page's own settings tree instead
      *  of the plugin's 配置 page (see the contract in `.scratch/issue18-contract.md`). The player page
      *  reads it to decide whether `PlaybackBar` mounts at all (v0.4.10 behaviour: off means the bar and
@@ -536,6 +588,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         }),
 
     isDaylightTheme: false,
+    localThemeRevision: 0,
+    bumpLocalThemeRevision: () => set(state => ({ localThemeRevision: state.localThemeRevision + 1 })),
     // v0.2.0: `lumiere` only becomes unsupported once the effective theme turns out to be a light
     // one (cover-derived when opaque, system-derived while transparent since v0.3.0), which the
     // config publisher knows before the store does. Re-check here so neither a light cover nor a

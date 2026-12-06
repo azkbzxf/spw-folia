@@ -25,6 +25,7 @@ import {
     type PublisherWord,
 } from '~/publisher/config';
 import { sampleCover, themeFromSample, type CoverSample } from '~/publisher/deriveTheme';
+import { resolveLocalThemeColors, themeFromLocalColors } from '~/model/localTheme';
 import { applyThemeFonts } from '~/publisher/themeFonts';
 import type { Theme } from '@/types';
 import type { ObsBrowserSourceConfig } from '@/types/obsBrowserSource';
@@ -257,7 +258,21 @@ export const useConfigPublisher = (): void => {
             // supplies the hue; the non-transparent window keeps the cover-driven palette.
             // issue #22 item 2: the two colour modes override that default per window kind.
             const { isLightOverride, textIsLight } = resolveIsLightOverride(state);
-            const derived = themeFromSample(coverSample, track?.title, isLightOverride, { textIsLight });
+            /* 本地图片取色优先于封面取色。
+             *
+             * 三层回落，顺序即优先级：**单样式 → 全局 → 封面**。用户明确选了一张图时，那张图就是
+             * 他想要的色源；没选才回落到封面的自动取色（原有行为）。
+             *
+             * 取色值存在 localStorage 里（首帧可读），所以这里同步读、不需要 await —— 异步读会让
+             * 首帧先出封面颜色再跳成本地图颜色，看起来像闪一下。
+             *
+             * `themeFromLocalColors` 内部复用 `themeFromSample`，所以明暗/对比度派生规则与封面
+             * 取色完全一致；`resolveIsLightOverride` 的结果照样传进去（用户选的明暗档优先于图片）。 */
+            const localColors = resolveLocalThemeColors(state.visualizerMode);
+            const fromLocal = localColors === null
+                ? null
+                : themeFromLocalColors(localColors.colors, track?.title ?? 'Local Image', isLightOverride);
+            const derived = fromLocal ?? themeFromSample(coverSample, track?.title, isLightOverride, { textIsLight });
             const theme = applyThemeFonts(derived.theme, state.appearance);
             const subtitleTheme = state.subtitle.subtitleFontInheritsLyrics
                 ? theme

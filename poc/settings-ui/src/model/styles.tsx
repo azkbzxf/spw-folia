@@ -17,6 +17,7 @@ import LumiereSettingsPanel from '@/components/visualizer/lumiere/LumiereSetting
 import HanabiSettingsPanel from '@/components/visualizer/hanabi/HanabiSettingsPanel';
 import MachiSettingsPanel from '@/components/visualizer/machi/MachiSettingsPanel';
 import NebbiaSettingsPanel from '@/components/visualizer/nebbia/NebbiaSettingsPanel';
+import MetaphorSettingsPanel from '@/components/visualizer/metaphor/MetaphorSettingsPanel';
 import CadenzaSettingsPanel from '@/components/visualizer/cadenza/CadenzaSettingsPanel';
 import PendoloSettingsPanel from '@/components/visualizer/pendolo/PendoloSettingsPanel';
 import { MonetSettingsPanel } from '@/components/visualizer/monet/MonetSettingsPanel';
@@ -184,6 +185,29 @@ export const STYLE_ENTRIES: StyleEntry[] = [
                     { key: 'bubble', nameKey: 'options.beatEffectPart_nebbiaBubble' },
                     { key: 'spot', nameKey: 'options.beatEffectPart_nebbiaSpot' },
                 ],
+            },
+        ],
+    },
+    {
+        /* 0.7.29 隐喻（metaphor，上游 `order: 29.5`）：墨色融球 + 半调网点 + 物理线稿，按唱到的字
+         * **硬切镜头**（宽/近/微距/荷兰角/空纸/拉远）。三件事在这里都要逐个对上，漏一个就是
+         * 「设置页白屏」或「面板空白」：
+         *   - `mode` 必须同时出现在 `StyleMode` 联合与 `STYLE_MODE_SHELF_ORDER`；
+         *   - `renderSettingsPanel` 接上游那个 lazy 面板的默认导出；
+         *   - `beatEffects` 逐字照抄上游 `metaphor/entry.tsx`（id / 两个 i18n key / source）。 */
+        mode: 'metaphor',
+        order: 29.5,
+        labelKey: 'ui.visualizerMetaphor',
+        labelFallback: '隐喻',
+        thumb: stylePreviewUrl('metaphor'),
+        renderSettingsPanel: panel(MetaphorSettingsPanel),
+        // 湮灭对撞: one effect, off Beat This! beats. Copied verbatim from metaphor/entry.tsx.
+        beatEffects: [
+            {
+                id: BEAT_EFFECT_IDS.metaphorAnnihilation,
+                nameKey: 'options.beatEffect_metaphorAnnihilation',
+                descKey: 'options.beatEffect_metaphorAnnihilationDesc',
+                source: 'beats',
             },
         ],
     },

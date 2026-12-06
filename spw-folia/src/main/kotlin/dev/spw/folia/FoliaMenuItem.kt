@@ -1,141 +1,58 @@
+@file:OptIn(com.moriafly.salt.ui.UnstableSaltUiApi::class)
+
 package dev.spw.folia
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.currentComposer
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import java.lang.reflect.Method
+import com.moriafly.salt.ui.SaltTheme
+import com.moriafly.salt.ui.Text as SaltText
+import com.moriafly.salt.ui.popup.PopupMenuScope
 
 /**
- * Content of the injected "Folia" item inside SPW's mini-player 更多 flyout.
+ * The "Folia" item inside SPW's mini-player 更多 flyout.
  *
- * SPW 1.19.0 renders its own four flyout items through `MenuFlyoutItemCompat`
- * (Blur.kt:326): a full-width row, vertically centered, with
- * `9.5.dp` leading spacer, optional `19.dp` tinted icon, `10.5.dp` spacer,
- * 14sp text, `11.dp` trailing spacer. Items without an icon use a `29.5.dp`
- * leading spacer so all labels align.
+ * ## 为什么是「交给 Salt UI 排版」而不是自己画一行
  *
- * This composable mirrors that layout exactly and adds a Folia sparkle icon, so
- * the injected item is indistinguishable from the host-owned items.
+ * 之前这里是手画的 `Row` + `Spacer(9.5.dp)` + `size(19.dp)` + `Spacer(10.5.dp)` + `BasicText`。
+ * 那些数字是照 1.19 抄的，1.20 已经不这么排版 —— 用户看到的「图标与文字不对齐、字体不一」
+ * 就是这么来的。SaltUI 是开源的，直接读它的源码就能看到真实布局
+ * （`ui2/src/commonMain/kotlin/com/moriafly/salt/ui/popup/MenuRow.kt`）：
+ *
+ * ```
+ * MenuRow:            heightIn(min = 32.dp), padding(horizontal = 6.dp, vertical = 4.dp)
+ * MenuItemContent:    Box(size(18.dp)) 固定图标槽 + Spacer(8.dp) + Box(weight(1f)){ text() }
+ * 文字:               Salt UI 的 Text（字体族/字号/行高来自 SaltTheme）
+ * ```
+ *
+ * 手抄这些数字永远会差几个像素，而且宿主换版就又对不上。**正确做法是根本不排版**：
+ * `PopupMenuScope.item` 自带 `leadingIcon` 槽，把图标与文字交给它，间距与基线由 Salt UI
+ * 自己决定 —— 它正是宿主画那四项用的同一套代码。
+ *
+ * 源码依据：`PopupMenuScope.item(text, onClick, modifier, leadingIcon, trailingContent,
+ * enabled, closeOnClick)`。
  */
-@Composable
-internal fun FoliaMenuItemContent() {
-    // The host's own items do NOT hardcode a colour: MenuFlyoutItemCompat's contentColor
-    // parameter defaults to `androidx.compose.ui.ʰ.Ԩ(composer).Ԩ()`, i.e. the content
-    // colour of SPW's theme palette, which follows light/dark (v0.1.11 hardcoded the
-    // dark-flyout sample #EBEEF1 and became invisible on the light flyout). We mimic the
-    // exact host call through reflection so the injected item adapts the same way; if the
-    // host internals ever change we silently fall back to the old constant.
-    val contentColor = hostFlyoutContentColor() ?: Color(0xFFEBEEF1)
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spacer(Modifier.width(9.5.dp))
-        FoliaSparkle(
-            modifier = Modifier.size(19.dp),
-            color = contentColor,
-        )
-        Spacer(Modifier.width(10.5.dp))
-        BasicText(
-            text = "Folia",
-            style = TextStyle(fontSize = 14.sp, color = contentColor),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.width(11.dp))
-    }
+internal fun appendFoliaMenuItem(scope: PopupMenuScope, label: String, onClick: () -> Unit) {
+    scope.item(
+        text = { SaltText(label) },
+        onClick = onClick,
+        leadingIcon = { FoliaSparkle() },
+    )
 }
 
 /**
- * Reads SPW's theme palette object from the composition, then its content colour.
+ * Folia's two-sparkle mark, drawn monochrome so it matches SPW's line icons.
  *
- * `androidx.compose.ui.ʰ.Ԩ(Composer): androidx.compose.ui.ʹ` followed by `ʹ.Ԩ(): long` in 1.19.x —
- * the same two calls the host's `MenuFlyoutItemCompat` makes for its default `contentColor`. Both
- * are resolved per host build by [HostTargets] (and cached), so this keeps working when an SPW
- * update renames the palette classes.
- *
- * This used to be two `by lazy` vals, which was a **time-order bug**: [HostTargets.palette] is
- * resolved on `start()` for known builds but only filled in later (background thread, structural
- * discovery) for an unknown host build. If the first composition happened before that — and it
- * does, the flyout can be opened within milliseconds of start-up — the lazy initialiser saw `null`,
- * and the cached `null` was then returned forever: the injected item kept the hardcoded dark
- * fallback colour on a light flyout even though the palette had been resolved correctly afterwards.
- *
- * Resolving per palette *instance* keeps the reflection cost out of the hot path (one lookup per
- * resolved target, not per recomposition) while staying correct when the target appears late, and
- * also when [HostTargets.reset] swaps in a different target for another host build.
+ * **不传颜色**：`Color.Unspecified` 会被 Salt UI 的 `Icon` 解析成 `SaltTheme.colors.text`，
+ * 于是亮色/暗色主题下自动跟着变。这替掉了以前那段「反射读宿主调色板类」的代码
+ * （`hostFlyoutContentColor` / `HostTargets.palette`）—— 那本来就是在猜宿主内部长什么样。
  */
-private class PaletteReflection(val accessor: Method, val color: Method)
-
-/**
- * Cache slot for [paletteReflection]. [value] is null when the lookup already failed for [target],
- * so a host build whose palette classes cannot be reflected is not retried on every recomposition.
- */
-private class PaletteCache(val target: HostTargets.PaletteTarget, val value: PaletteReflection?)
-
-private val paletteReflectionLock = Any()
-
-@Volatile
-private var paletteReflectionCache: PaletteCache? = null
-
-/** Current host palette reflection, or null when the palette has not been resolved yet. */
-private fun paletteReflection(): PaletteReflection? {
-    val target = HostTargets.palette ?: return null
-    paletteReflectionCache?.let { cached ->
-        if (cached.target === target) return cached.value
-    }
-    synchronized(paletteReflectionLock) {
-        val current = HostTargets.palette ?: return null
-        paletteReflectionCache?.let { cached ->
-            if (cached.target === current) return cached.value
-        }
-        val resolved = runCatching {
-            PaletteReflection(
-                accessor = Class.forName(current.accessorClass)
-                    .getDeclaredMethod(current.accessorMethod, androidx.compose.runtime.Composer::class.java)
-                    .apply { isAccessible = true },
-                color = Class.forName(current.paletteClass)
-                    .getDeclaredMethod(current.colorMethod)
-                    .apply { isAccessible = true },
-            )
-        }.getOrNull()
-        paletteReflectionCache = PaletteCache(current, resolved)
-        return resolved
-    }
-}
-
-/** Current host flyout content colour, or null when the host theme API is unavailable. */
 @Composable
-private fun hostFlyoutContentColor(): Color? {
-    val reflection = paletteReflection() ?: return null
-    // `currentComposer` is a @Composable read, so it must happen outside runCatching
-    // (the Compose compiler rejects composable calls inside it).
-    val composer = currentComposer
-    return runCatching {
-        val palette = reflection.accessor.invoke(null, composer) ?: return null
-        Color((reflection.color.invoke(palette) as Long).toULong())
-    }.getOrNull()
-}
-
-/** Folia's two-sparkle mark, drawn monochrome so it matches SPW's line icons. */
-@Composable
-private fun FoliaSparkle(modifier: Modifier, color: Color) {
-    Canvas(modifier) {
+private fun FoliaSparkle() {
+    val tint = SaltTheme.colors.text
+    Canvas(Modifier) {
         val s = size.minDimension
 
         // Four-point sparkle: alternating outer/inner vertices.
@@ -150,7 +67,7 @@ private fun FoliaSparkle(modifier: Modifier, color: Color) {
                 if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             path.close()
-            drawPath(path, color)
+            drawPath(path, tint)
         }
 
         sparkle(centerX = s * 0.40f, centerY = s * 0.40f, radius = s * 0.40f)

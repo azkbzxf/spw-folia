@@ -154,7 +154,10 @@ const parseEntry = (mode, entryFile) => {
         const m = code.match(new RegExp(`^\\s*${field}:\\s*'([^']*)'`, 'm'));
         return m ? m[1] : null;
     };
-    const orderText = code.match(/^\s*order:\s*(\d+)/m);
+    // 上游 0.7.29 起出现**小数 order**（`metaphor` 是 29.5，插在 nebbia 29 与 classic 30 之间）。
+    // 只匹配 `\d+` 会把它读成 29，于是与 nebbia 并列、再按 localeCompare 排成 `metaphor < nebbia`
+    // —— 门禁就会报一条**假**的「货架顺序不一致」，逼人把真实顺序改错。所以这里必须收小数。
+    const orderText = code.match(/^\s*order:\s*(\d+(?:\.\d+)?)/m);
     if (!orderText) return null;
 
     // beatEffects：只取 `id: BEAT_EFFECT_IDS.<key>` 与紧随的 `source: '<src>'`，够比对「清单是否一致」。
@@ -317,7 +320,9 @@ const readStyleEntries = () => {
     for (const chunk of chunks) {
         const mode = chunk.match(/^\s*mode:\s*'([^']+)'/m);
         if (!mode) continue;
-        const order = chunk.match(/^\s*order:\s*(\d+)/m);
+        // 小数 order 也是合法的（0.7.29 的 `metaphor` 是 29.5）；只认整数会把它读成 null/29，
+        // 于是这条「order 一致」的检查会拿一个错的本地值去比上游，报出与事实相反的方向。
+        const order = chunk.match(/^\s*order:\s*(\d+(?:\.\d+)?)/m);
         const labelKey = chunk.match(/^\s*labelKey:\s*'([^']+)'/m);
         const thumb = chunk.match(/stylePreviewUrl\('([^']+)'\)/);
         const panelImport = chunk.match(/panel\((\w+)\)/);

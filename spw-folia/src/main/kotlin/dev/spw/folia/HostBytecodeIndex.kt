@@ -218,10 +218,19 @@ internal object HostBytecodeIndex {
      */
     private fun parse(bytes: ByteArray, bodies: MutableList<Body>, types: MutableList<TypeInfo>) {
         val pool = String(bytes, StandardCharsets.ISO_8859_1)
+        /* 预筛选：只保留「会碰 Compose 运行时」的类，跳过其余（1.19.3 上把解析量降到约 27k 个方法体）。
+         *
+         * 加 `PopupMenuScope` 是**菜单 hook 的必需项**：菜单 builder 是一个**普通静态方法**
+         * （不是 composable，参数里没有 Composer），它只调 scope 的 `item$default`。以前它靠
+         * 「参数里有 Track / State」被别的标记带进来；SPW 1.20 重排参数后，唯一稳定的线索就是
+         * 它引用了 `com/moriafly/salt/ui/popup/PopupMenuScope`。少了这一条，那个类在索引阶段就被
+         * 丢掉 —— 症状是 `menuHits=0`，而直接读 jar 的单元测试却绿（因为测试用的也是同一条
+         * 预筛选……但它同时也被 `androidx/compose/runtime/State` 带进来，运行时竞态下未必）。 */
         if (!pool.contains("androidx/compose/runtime/Composer") &&
             !pool.contains("androidx/navigation3/runtime/NavBackStack") &&
             !pool.contains("androidx/compose/runtime/MutableState") &&
-            !pool.contains("androidx/compose/runtime/ProvidableCompositionLocal")
+            !pool.contains("androidx/compose/runtime/ProvidableCompositionLocal") &&
+            !pool.contains("com/moriafly/salt/ui/popup/PopupMenuScope")
         ) {
             return
         }

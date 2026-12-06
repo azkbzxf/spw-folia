@@ -55,8 +55,8 @@ const DEMO_CONFIG = path.join(WEBVIEW_ROOT, 'host', 'DefaultConfig.json');
  *  0.7.25 added machi (町景, order 27) and nebbia (雾笺, order 29): both sit between hanabi (26)
  *  and classic (30) in the shelf, so they are listed in that same position here. */
 const MODES = [
-    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'classic', 'cadenza', 'partita',
-    'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
+    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'metaphor', 'classic', 'cadenza',
+    'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
 ];
 
 /** Target: the Folia settings shelf tile is 16:10; the sample frame is 1440x900 (q82). */
@@ -164,6 +164,9 @@ const lineShots = (() => {
 const LINE_ROTATION = {
     sonnet: 1, tempera: 0, lumiere: 2, hanabi: 3, machi: 1, nebbia: 2, classic: 2, cadenza: 2,
     partita: 1, fume: 2, tilt: 1, claddagh: 0, monet: 2, pendolo: 3, cappella: 1, diorama: 2, still: 2,
+    // 0.7.29 隐喻. Spread across the four demo lines like the rest: line 3 (「遠くへ響く」) is the one
+    // least used by the others, so the shelf does not show the same sentence twice in a row.
+    metaphor: 3,
 };
 
 /** Secondary positions tried when the primary one yields no lyric ink. Each entry is a line index;

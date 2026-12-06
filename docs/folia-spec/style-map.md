@@ -1,6 +1,6 @@
 # 歌词样式、背景与素材
 
-插件播放的画面是 **Folia 自己的 17 种歌词样式**，不是按截图重画的：上游 `src/components/visualizer/registry.tsx`
+插件播放的画面是 **Folia 自己的 18 种歌词样式**，不是按截图重画的：上游 `src/components/visualizer/registry.tsx`
 用 `import.meta.glob('./*/entry.tsx')` 发现成员，按每个 `entry.tsx` 的 `order` 升序排成设置页的样式货架。
 本文是这张清单的权威对照表，以及样式注册、背景、字体、随包素材的维护要点。
 
@@ -8,7 +8,7 @@
 - 插件侧清单：`poc/settings-ui/src/model/styles.tsx`（样式壳）与 `src/model/settings.ts` 的 `STYLE_MODE_SHELF_ORDER`
 - 同步闸门：`poc/settings-ui/scripts/check-style-sync.mjs`（挂在 `vite build` 上，上游加样式时构建会拦）
 
-## 1. 17 种样式（货架顺序 = `order` 升序）
+## 1. 18 种样式（货架顺序 = `order` 升序）
 
 | # | 中文名 | mode id（= 目录名） | order | 渲染技术 | tuning 存储键 | 额外声明 |
 |---|--------|--------------------|-------|----------|---------------|----------|
@@ -101,7 +101,7 @@
 - 货架 = 17 个样式 + 最后一个「随机」格，共 18 格；宽窗 `SHELF_COLUMNS.wide = 7` 列（7/7/4 三行），窄窗 4 列。
   标题「样式」右侧的计数在本插件里是 `STYLE_COUNT = 17`（不含随机格）；上游那版用 `modeOptions.length`，
   含随机格。
-- 选「随机」等于打开随机池（`randomVisualizerModePerSong`）；随机池默认包含全部 17 种，每首歌抽一种且不与当前
+- 选「随机」等于打开随机池（`randomVisualizerModePerSong`）；随机池默认包含全部 18 种，每首歌抽一种且不与当前
   样式重复，播放条上的骰子按钮可对当前歌曲重抽（`pickRandomMode` / `normalizeRandomModes`）。
 - 每格小图是**真渲染器现画**：`preview/LyricStylePicture.tsx` 用该样式的 renderer 画一帧冻结画面，没有静态图片
   资源。插件把它挂在「歌词样式预览动画」开关上：开 = 上游那套「造图 → 静态 → hover 才跑」；关 =

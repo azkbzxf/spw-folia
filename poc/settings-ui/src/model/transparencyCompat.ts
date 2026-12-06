@@ -51,6 +51,12 @@ const STYLE_COMPAT: Record<StyleMode, TransparencyCompat> = {
      * conservatively pending a real render; see docs/archive/verification-v0.2.0.md for the method. */
     machi: 'unsupported',
     nebbia: 'unsupported',
+    /* 0.7.29 隐喻 (order 29.5): same reasoning as machi/nebbia — it is a three.js scene that paints the
+     * whole viewport (ink metaballs, halftone screen, paper grain) rather than glyphs over the shared
+     * background. Every layer is deliberately semi-transparent, which under the colour key becomes one
+     * pink haze, and it exposes no tuning key that removes the scene. `unsupported` is the conservative
+     * verdict, consistent with the rest of this table; a real alpha probe could only ever relax it. */
+    metaphor: 'unsupported',
     classic: 'native',
     cadenza: 'native',
     partita: 'native',

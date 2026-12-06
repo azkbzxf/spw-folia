@@ -9,7 +9,7 @@
           "key": "transitionAnimation",
           "title": "打开过渡动画",
           "summary": "打开 Folia 时播放原版开屏动画（Folia 词标 + 波形竖条），遮住加载与透明切换的瞬间。",
-          "default_value": false
+          "default_value": true
         },
         {
           "type": "switch",

@@ -29,8 +29,17 @@
 
 /** The splash element id used by upstream index.html / src/utils/appSplash.ts. */
 export const SPLASH_ID = 'app-splash';
-/** The waveform container class (13 bars in 0.7.25) — the visual half of the splash. */
+/** The waveform container class (13 bars in 0.7.25) — the visual half of the splash.
+ *
+ *  0.7.28 replaced the waveform with **sliding colour blocks** (`app-splash-blocks`, four `span`s:
+ *  stem / top / middle / foot), so the class this gate looks for changed under us. Both names are
+ *  listed below and the gate accepts either: the thing worth protecting is「the splash still has a
+ *  visual half in the markup」, not the specific shape upstream drew this month. */
 export const SPLASH_WAVE_CLASS = 'app-splash-wave';
+/** 0.7.28+ visual container (sliding colour blocks). */
+export const SPLASH_BLOCKS_CLASS = 'app-splash-blocks';
+/** Every class that has served as the splash's visual container, newest first. */
+export const SPLASH_VISUAL_CLASSES = [SPLASH_BLOCKS_CLASS, SPLASH_WAVE_CLASS];
 /** The wordmark container class. Reported, not required on its own (see assertIndexHtmlKeepsSplash). */
 export const SPLASH_TITLE_CLASS = 'app-splash-title';
 /** Class upstream adds right before removing the element (`hideAppSplash`). */
@@ -202,11 +211,18 @@ function firstOffendingLine(html) {
 export function assertIndexHtmlKeepsSplash(html, label = 'index.html') {
   const hits = splashOccurrences(html);
   const hasElement = hasSplashElement(html);
-  const hasWave = typeof html === 'string' && html.includes(SPLASH_WAVE_CLASS);
+  const visualClass = typeof html === 'string'
+    ? SPLASH_VISUAL_CLASSES.find((name) => html.includes(name)) ?? null
+    : null;
+  const hasWave = visualClass !== null;
   const hasTitle = typeof html === 'string' && html.includes(SPLASH_TITLE_CLASS);
   const problems = [];
   if (!hasElement) problems.push(`missing the element (\`id="${SPLASH_ID}"\`)`);
-  if (!hasWave) problems.push(`missing the waveform container (\`${SPLASH_WAVE_CLASS}\`)`);
+  if (!hasWave) {
+    problems.push(
+      `missing the splash's visual container (expected one of: ${SPLASH_VISUAL_CLASSES.join(', ')})`,
+    );
+  }
   if (problems.length > 0) {
     throw new Error(
       `[stage-web] ${label} lost Folia's first-paint splash: ${problems.join('; ')} `

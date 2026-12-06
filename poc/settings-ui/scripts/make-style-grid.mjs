@@ -63,12 +63,8 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
  *
  * Kept as a plain literal on purpose: `check-style-sync.mjs` treats it as one of the mechanical id
  * lists (it diffs it against upstream's BUILTIN_VISUALIZER_MODES and can `--write` it), so the exact
- * shape `const MODES = [...]` is a contract — do not rename it or derive it away. It doubles as an
- * independent cross-check: the order and labels actually drawn come from `src/model/styles.tsx`
- * (readShelf below), and the two lists must agree or this script refuses to write the asset.
- */
-const MODES = [
-    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'classic', 'cadenza',
+ * shape `const MODES = [
+    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'metaphor', 'classic', 'cadenza',
     'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
 ];
 

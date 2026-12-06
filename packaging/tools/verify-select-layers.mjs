@@ -211,17 +211,35 @@ const STEP_THREE_ROWS = `
     return 'ok';
 `;
 
-const STEP_SCROLL_ROW = `
+/* The row this gate is about: 底部字幕行数 = 三行 makes a 「第二行」 row, whose select shows 下一句.
+ *
+ * ⚠️ 0.7.29 changed what it takes to open one of these. `useCustomSelectNavigation.handleTriggerClick`
+ * calls `triggerRef.current?.focus()` with no options, so the browser scrolls the button into view;
+ * `CustomSelect`'s capture-phase `scroll` listener then sees a scroll that did not come from the menu
+ * and, for a compact select, calls `close()` — inside the SAME click. Measured: `aria-expanded` goes
+ * `true` → `false` and the listbox never mounts, while a button that was already fully visible opens
+ * normally (`listboxes: 1`).
+ *
+ * So the scroll must happen FIRST and on the SAME element that is then clicked. Scrolling rows[0] and
+ * clicking rows[0] used to be enough when every row was on screen; the row of interest is rows[2]
+ * (当前句 / 翻译 / 下一句 / 翻译), so keying on the label is both correct and self-documenting.
+ */
+const ROW_BY_LABEL = (label) => `
     const rows = Array.from(document.querySelectorAll('[role="dialog"] [role="combobox"]'));
-    if (rows.length < 1) return 'no rows to choose';
-    rows[0].scrollIntoView({ block: 'center' });
+    const row = rows.find((r) => (r.textContent || '').trim() === ${JSON.stringify(label)});
+    if (!row) return 'no row labelled ' + ${JSON.stringify(label)}
+        + ' (saw: ' + rows.map((r) => (r.textContent || '').trim()).join(', ') + ')';
+    row.scrollIntoView({ block: 'center' });
     return 'ok';
 `;
 
+const STEP_SCROLL_ROW = ROW_BY_LABEL('下一句');
+
 const STEP_OPEN_MENU = `
     const rows = Array.from(document.querySelectorAll('[role="dialog"] [role="combobox"]'));
-    if (rows.length < 1) return 'no rows to choose';
-    rows[0].click();
+    const row = rows.find((r) => (r.textContent || '').trim() === '下一句');
+    if (!row) return 'no 下一句 row';
+    row.click();
     return 'ok';
 `;
 
@@ -353,10 +371,16 @@ async function run() {
         // 4-5. The press happened inside MEASURE; read the result a tick later so React has committed.
         await sleep(1200);
         const after = parse(await evaluate(READ_BACK));
+        /* 三行 layout 的 select 顺序是 第1行内容 / 第1行来源 / 第2行内容 / 第2行来源, so the row this
+         * gate changes is index **2**, not 0. The assertion used to read rows[0], which is 第1行内容
+         * (「当前句」) and never changes here — so it could only ever be red once the menu actually
+         * opened, and it was hidden for as long as the menu failed to open for the reason above.
+         * `rows[3]` is the mirror of it (第2行来源, off 翻译 → 下一句's own source picker). */
+        const secondRowContent = Array.isArray(after && after.rows) ? after.rows[2] : undefined;
         record(
             'choosing 下一句 changes 第二行 off 翻译',
-            Boolean(after) && Array.isArray(after.rows) && after.rows[0] === '下一句',
-            { rowsBefore: measured.rows, rowsAfter: after && after.rows },
+            secondRowContent === '下一句',
+            { rowsBefore: measured.rows, rowsAfter: after && after.rows, checkedIndex: 2 },
         );
         record(
             'the chosen rows reach the published config',

@@ -1,7 +1,7 @@
 /* Theme + kit visual constants for the settings window, taken from Folia's preview defaults
  * (VisPlayground.tsx:288-303) so the reused cards look exactly like the desktop window. */
 import type { Theme } from '@/types';
-import { colorWithAlpha } from '@/components/visualizer/colorMix';
+import { colorWithAlpha } from '@/utils/colorMix';
 
 export const IS_DAYLIGHT = false;
 

@@ -27,6 +27,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PictureGrid, type PictureState } from '@/components/modal/settings/kit';
 import LyricStylePicture from '@/components/visualizer/preview/LyricStylePicture';
+import { hasVisualizerMode } from '@/components/visualizer/registry';
 import { LyricPreviewProvider, useLyricPreview, type LyricPreviewLook } from '@/components/visualizer/preview/LyricPreviewContext';
 import { imageOf, keepImage, subscribeImages, stylePictureKey, type StylePictureShows } from '@/components/visualizer/preview/pictureImages';
 import { runningPicture } from '@/components/visualizer/preview/pictureTurns';
@@ -67,15 +68,32 @@ const setModPictureTable = (entries: readonly ModStyleEntry[]): void => {
  * Draws one shelf tile exactly as Folia's own picker does. Defined outside the component because
  * PictureGrid re-renders every tile when the function itself is a new one.
  *
- * issue #23: 模组格**必须**在这里分叉。把 `mod:<id>:<viz>` 交给 `LyricStylePicture` 会静默画成
- * **「古典」**的图：上游 `getVisualizerRegistryEntry` 认不得这个 mode，回落到
- * `DEFAULT_VISUALIZER_MODE = 'classic'`（`work/folia/…/src/components/visualizer/registry.tsx:57-58`、
- * `src/types/visualizerModes.ts:44`）。看起来一切正常，实际标错了样式 —— 这类静默错标比报错更难查。
+ * issue #23 第三轮：模组格现在**也走实时渲染器**（用户：「新增的歌词样式的缩略图没适配歌词样式预览
+ * 动画」）。前提是设置岛自己的 registry 里真的有这个 mode —— 它由 `ModHostActivator.js` 在设置岛文档
+ * 里注册（同一个 `installFoliaModHost`，`ModHostActivator` 是「一份代码、两个宿主」）。
+ *
+ * **仍然必须做回落判断**，而且判据不能是「有没有 preview 图」：上游
+ * `getVisualizerRegistryEntry` 认不得一个 mode 时会**静默**回落到
+ * `DEFAULT_VISUALIZER_MODE = 'classic'`（`registry.tsx:57-58`、`types/visualizerModes.ts:44`），
+ * 于是模组格会画成「流光」的样子 —— 看起来一切正常，实际标错了样式。这类静默错标比报错更难查，
+ * 所以下面先问 registry「你到底认不认得这个 mode」，认得才交给 `LyricStylePicture`。
  */
 const drawLiveChoice = (value: ShelfValue, state: PictureState): React.ReactNode => {
     if (value === RANDOM_VISUALIZER_CHOICE) return <RandomPicture />;
     if (isModStyleMode(value)) {
         const entry = modPictureTable.get(value);
+        /* `hasVisualizerMode` 是上游的**精确**判断（`registry.tsx:53`）：它只看
+         * `VISUALIZER_REGISTRY_BY_MODE[mode]`，**不做回落**。模组渲染器已注册时它返回 true。 */
+        const live = hasVisualizerMode(value);
+        /* 诊断锚点（**永久保留**）：`data-spw-mod-live` 说明这一格到底走了实时渲染器还是静态图。
+         * 没有它，「模组样式画不出来」既可能是 registry 没认、也可能是渲染器抛错，从外部看不出区别。 */
+        if (live) {
+            return (
+                <span className="contents" data-spw-mod-live={value}>
+                    <LyricStylePicture mode={value as VisualizerMode} {...state} />
+                </span>
+            );
+        }
         return <ModPicture previewUrl={entry?.previewUrl ?? null} label={entry?.label ?? (parseModStyleMode(value)?.vizId ?? 'mod')} />;
     }
     return <LyricStylePicture mode={value as VisualizerMode} {...state} />;

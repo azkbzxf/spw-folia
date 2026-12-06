@@ -2,7 +2,7 @@
 
 Brings the [Folia](https://github.com/chthollyphile/folia-major) lyric visualizer into **Salt Player
 for Windows (SPW)**: the `Folia` entry in the mini player's **More** menu opens a borderless
-fullscreen mode where 17 lyric styles render live against whatever SPW is playing — and the lyrics
+fullscreen mode where 18 lyric styles render live against whatever SPW is playing — and the lyrics
 can also be floated straight over your desktop.
 
 [![Release](https://img.shields.io/github/v/release/azkbzxf/spw-folia)](https://github.com/azkbzxf/spw-folia/releases)
@@ -15,9 +15,9 @@ can also be floated straight over your desktop.
 
 ## What the plugin does
 
-- **17 lyric styles, one click away** — Sonnet · Tempera · Lumiere · Hanabi · Machi · Nebbia ·
-  Classic · Cadenza · Partita · Fume · Tilt · Claddagh · Monet · Pendolo · Cappella · Diorama ·
-  Still. Each one is Folia's original look: transitions, glow, per-character timing and animated
+- **18 lyric styles, one click away** — Sonnet · Tempera · Lumiere · Hanabi · Machi · Nebbia ·
+  Metaphor · Classic · Cadenza · Partita · Fume · Tilt · Claddagh · Monet · Pendolo · Cappella ·
+  Diorama · Still. Each one is Folia's original look: transitions, glow, per-character timing and animated
   backgrounds. Check several of them into a random pool and each song gets a different style
   (no repeats back to back); the dice button on the playback bar rerolls on the spot.
 - **In sync with the music** — per-character lyrics, translation subtitles, play / pause / seek /
@@ -58,7 +58,7 @@ can also be floated straight over your desktop.
   runtime environment item by item and names whatever is missing; when everything is present it
   opens a pre-filled feedback page and selects the log file in Explorer. See
   [troubleshooting](docs/runtime-requirements.md).
-- **Style thumbnails are not redrawn every time** — the 17 tiles in the lyric-style panel are
+- **Style thumbnails are not redrawn every time** — the 18 tiles in the lyric-style panel are
   cached on disk after the first draw, so reopening the panel is near-instant. On a weaker machine,
   **Config → Player page → 歌词样式预览动画** turns the animation off: each tile then draws a plain
   glyph and far less work is done when the panel opens.
@@ -70,7 +70,7 @@ can also be floated straight over your desktop.
 - **Mods (beta)** — install mods from the official
   [Folium market](https://folium-compound.cielaniska.top/): **Config → Mods** (import a zip, open the
   mods folder, or open the market), or the left end of the slide button in the player page's
-  bottom-right corner. Installed **lyric animations** join the 17 built-in styles on the lyric-style
+  bottom-right corner. Installed **lyric animations** join the 18 built-in styles on the lyric-style
   shelf; **progress-bar buttons** appear on the player bar. The plugin verifies the market's published
   SHA-256 before unpacking. Mods are third-party code and **signatures are displayed but not
   verified** — install only what you trust. See [docs/mods.md](docs/mods.md).
@@ -83,9 +83,9 @@ can also be floated straight over your desktop.
 </p>
 <p align="center">
   <img src="docs/images/transparent-background.jpg" width="49%" alt="Transparent playback page: lyrics composited onto the desktop">
-  <img src="docs/images/style-grid.png" width="49%" alt="All 17 lyric styles at a glance">
+  <img src="docs/images/style-grid.png" width="49%" alt="All 18 lyric styles at a glance">
 </p>
-<div align="center"><sub>Fullscreen page · Lyric style settings · Transparent playback page · 17 lyric styles</sub></div>
+<div align="center"><sub>Fullscreen page · Lyric style settings · Transparent playback page · 18 lyric styles</sub></div>
 
 ## Install and use
 
