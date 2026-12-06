@@ -50,6 +50,7 @@
 | 字幕 | **副字幕行数 / 内容**（上游 0.7.25 新增，行组合即 `subtitleOverlayLayout`） | 写进设置树 `subtitle.subtitleOverlayLayout`，随 `ObsBrowserSourceConfig` 下发；播放页按它逐行取文本。可选「1/2/3 行」并逐行选内容，多行布局的第一行固定是当前句。行内容里**没有罗马音**（理由见 §2 的罗马音一行）；从一行切到三行时上游会自动插入罗马音行，所以 store 侧还有一道 `sanitizeSubtitleOverlayLayout` 把它换掉 |
 | 字幕 | 字幕字体跟随歌词、字幕字体族、字幕字重 | 映射到 `subtitleTheme`（跟随歌词时继承歌词主题字体，含自定义字体） |
 | 背景 | 内置背景模式（隐现 / 光晕 / 莫奈 / 等）与背景参数 | 通过 `background` 配置传给渲染器 |
+| 背景 | **自定义背景图**（莫奈 / 漫游的「背景来源 → 自定义图片」）：全局 / 当前样式 / 当前歌曲三档，后两档可同时开启 | 图存进本岛自己的 IndexedDB（`model/customBackground.ts`），发布器把它塞进 `config.background.customImage` —— 与上游 OBS 场景的自定义 CSS 背景走同一条通路，渲染器直接读它。生效优先级 **歌曲 > 样式 > 全局**，没有自定义图时回落到封面（原有行为） |
 | 全局 | 默认 / 重置 | 重置为 Folia 默认值 |
 
 ## 2. 已移除的控件
@@ -63,11 +64,9 @@
 | 字幕 | 副字幕「内容模式」里的「罗马音」「罗马音 + 翻译」两个选项 | **插件不发罗马音数据**：`FoliaPlaybackExtension.lyricsJson()` 每行只写 `main` / `sub` / `cells`（主文本、译文、逐字），没有 `romanization`，所以 `Line.romanization` 永远缺省，`resolveLyricAlternateText` 取到的罗马音行必然为空。留着等于「选了看不见东西」，故只保留「翻译」与「不显示」 |
 | 字幕 | 副字幕行数控件里每行的**「罗马音」选项** | 同一个原因（不发罗马音），两条选项列表里把它滤掉；store 侧 `sanitizeSubtitleOverlayLayout` 兜住另一半——上游 `withSubtitleOverlayRowCount` 在从一行加到三行时会**自动插入** `romanization` 行，只藏选项不够。老树里已经存着罗马音行组合的，读入时一并换成 `translation` / `next` |
 | 字幕 | 显示和声字幕 / 和声字幕背景 | 插件不提供 harmony / 和声数据 |
-| 背景 | 自定义图片/URL 背景（url 模式） | 插件只推内置背景模式（common/latent/monet/nomand/sora），自定义背景无上传能力 |
-| 背景 | 自定义背景图源列表 | 同上 |
+| 背景 | URL 背景（url 模式） | 插件只推内置背景模式（common/latent/monet/nomand/sora）；url 模式在构建期从背景类型列表里滤掉 |
 | 全局 | 预览文本（当前歌词/神文之诗/野芝麻） | 预览框改为真实播放页镜像（真实曲目/歌词/背景/透明状态），不再需要示例文本选择；整个选项与 `previewPlaceholderId` 字段一起移除 |
 | 凝彩 | 图层图片（Tempera 图像图层）上传 | 无上传通道（页面沙箱无法读取本地文件） |
-| 莫奈 / 漫游 | **「背景来源」整组**（封面 / 自定义图片 Segmented + 上传背景图 + 清空背景图 + 隐藏 file input） | 这两个面板复用的上游卡片（`MonetBackgroundSettingsCard` / `NomandBackgroundSettingsCard`）靠 `actions.customImage.onUpload` 传图，而注入页没有这条链路：`stubs/backgrounds.tsx` 不传该 handler，两个按钮恒 `disabled`；即便传了，数据层 `services/visualizerImageAsset` 也落在 `stubs/db.ts` 的空实现上（`getFromCache` 恒 `null`、`saveToCache` 恒无操作）。`uploaded-global` 那一档永远选不到图，所以整组按原则移除，构建期由 `vite.config.ts` 的 surgery 剥离。树里存着 `uploaded-global` 的旧值在 `App.tsx` 开窗时归一化回 `cover-derived`（与 `url` → `latent` 同一处）。**本地图片取色**是另一套（`model/localTheme.ts`，自己写 IndexedDB + FileReader），不受影响 |
 | 莫奈 | 人像来源「自定义」+ 人像图片上传 | 同上；保留「封面」来源 |
 | 群唱 | 自定义头像来源、头像上传、表情包上传 | 同上；保留 封面/内置头像/色块 与内置表情包 |
 

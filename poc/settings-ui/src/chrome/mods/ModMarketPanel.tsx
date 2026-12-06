@@ -277,6 +277,10 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
             }
             return changed ? next : current;
         });
+        /* `pending` 也必须在这里收掉，而且比 `progress` 更要紧：它表示「我点过安装、还在等」，
+         * 装上之后这个状态就不成立了。曾经只在 90 s 超时里清它，于是**装完的模组仍挂着进度条**，
+         * 用户看到「已安装」旁边还有一条下载动画。清单里出现该 id 就是收尾信号。 */
+        setPending(current => (current !== null && installedById.has(current) ? null : current));
     }, [installedById]);
 
     const entries = catalogState.catalog?.entries ?? [];

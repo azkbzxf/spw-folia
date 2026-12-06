@@ -26,6 +26,7 @@ import {
 } from '~/publisher/config';
 import { sampleCover, themeFromSample, type CoverSample } from '~/publisher/deriveTheme';
 import { applyThemeOverrides, readLocalThemeOverrides, resolveLocalThemeSource, themeFromLocalColor, themeFromLocalColors } from '~/model/localTheme';
+import { readCustomBackground, resolveBackgroundScope } from '~/model/customBackground';
 import { applyThemeFonts } from '~/publisher/themeFonts';
 import type { Theme } from '@/types';
 import type { ObsBrowserSourceConfig } from '@/types/obsBrowserSource';
@@ -242,6 +243,16 @@ export const useConfigPublisher = (): void => {
         // The last cover sample (v0.3.0): the base theme is rebuilt synchronously from it, with the
         // 字体 settings applied on top (v0.1.3) and the effective lightness chosen per mode.
         let coverSample: CoverSample | null = null;
+        /* 用户自定义的背景图。同步读（首帧就要对），由 `refreshCustomBackground` 从 IndexedDB 预热。
+         * 与取色图不同：那张图只是色源，选完就丢；这张要铺在背景上，必须一路送到渲染器。 */
+        let customBackgroundImage: { name: string; url: string } | null = null;
+        /** 换歌 / 换样式时重新挑一次背景图。定义在下面，因为要用到闭包里的 track 状态。 */
+        let customBackgroundLoader: (() => void) | null = null;
+        /** 当前歌曲的稳定 id —— 「当前歌曲」那一档就是按它取图的。 */
+        const currentSongId = (): string | null => {
+            const message = bridge.inputs?.track as { id?: unknown } | null | undefined;
+            return typeof message?.id === 'string' && message.id.length > 0 ? message.id : null;
+        };
         let lyrics: PublisherLyricLine[] = toPublisherLyrics(bridge.inputs?.lyrics);
         let track = toPublisherTrack(bridge.inputs?.track, lyrics);
         // The raw track message, kept so a lyrics event can re-apply it without inventing a track.
@@ -322,7 +333,15 @@ export const useConfigPublisher = (): void => {
                 ...snapshotFromState(state),
                 styleId: effectiveVisualizerMode(state) as StyleMode,
             };
-            return { settings: snapshot, theme, subtitleTheme, isDaylight: derived.isDaylight };
+            return {
+                settings: snapshot,
+                theme,
+                subtitleTheme,
+                isDaylight: derived.isDaylight,
+                /* 用户自定义的背景图（莫奈 / 漫游的图源）。同步读：`customBackground` 把图缓存在
+                 * 这个模块变量里（见 `refreshCustomBackground`），异步读会让首帧先出封面再跳过去。 */
+                customImage: customBackgroundImage,
+            };
         };
 
         const publisher = new ConfigPublisher({ pushConfig: config => {
@@ -375,11 +394,16 @@ export const useConfigPublisher = (): void => {
 
         const unsubscribeStore = useSettingsStore.subscribe(() => {
             sync();
+            /* 换样式 / 改开关都要重挑背景图：「当前样式」那一档绑的是样式 id，
+             * 而 `bumpLocalThemeRevision` 正是「图或开关变了」的信号。 */
+            customBackgroundLoader?.();
         });
 
         const offTrack = bridgeOn<BridgeTrackMessage>('track', payload => {
             trackMessage = payload ?? null;
             applyTrack(trackMessage, lyrics);
+            // 换歌要重选背景图：「当前歌曲」那一档绑的是歌曲 id，换一首就是另一张（或没有）。
+            customBackgroundLoader?.();
         });
         const offLyrics = bridgeOn<unknown>('lyrics', payload => {
             lyrics = toPublisherLyrics(payload);
@@ -391,6 +415,25 @@ export const useConfigPublisher = (): void => {
         const offScheme = onSystemSchemeChange(() => sync());
 
         void refreshTheme();
+        /* 预热自定义背景图：按当前生效的那一档（歌曲 > 样式 > 全局）异步读 IndexedDB，读完再推一次。
+         * 不 await 在首推之前：一张几 MB 的图会让首帧黑屏，而封面派生出的背景本来就该先出来。
+         *
+         * 换歌 / 换样式都要重选一次 —— 每一档绑的是不同的键，图也就不同。 */
+        const loadCustomBackground = () => {
+            const style = useSettingsStore.getState().visualizerMode;
+            const song = currentSongId();
+            const picked = resolveBackgroundScope(style, song);
+            if (picked === null) return;
+            void readCustomBackground(picked.scope, picked.target).then(image => {
+                if (disposed) return;
+                const next = image === null ? null : { name: image.name, url: image.url };
+                const changed = next?.url !== customBackgroundImage?.url;
+                customBackgroundImage = next;
+                if (changed) sync();
+            });
+        };
+        customBackgroundLoader = loadCustomBackground;
+        loadCustomBackground();
         publisher.update({ ...themedInputs(), track, lyricOffsetMs: bridge.inputs?.state?.lyricOffsetMs ?? 0 });
 
         // A settings UI only pushes when something moved; this first flush publishes the initial state.

@@ -146,8 +146,13 @@ export const buildLyricData = (track: PublisherTrack | null): LyricData | null =
     };
 };
 
-/** The background config Folia's renderer reads (mode + per-mode tuning bags). */
-export const buildBackgroundConfig = (settings: SettingsSnapshot) => {
+/** The background config Folia's renderer reads (mode + per-mode tuning bags).
+ *
+ * [customImage] 是用户自己选的背景图。上游在 OBS 场景里就是往这个字段塞图
+ * （`ObsWebSourceApp.tsx` 的 `customImage: { id, name, url }`），莫奈与漫游的管线从
+ * `config.background.customImage` 读它；不传时保持 undefined，于是退回封面——
+ * 与没有这张图之前逐字节相同。 */
+export const buildBackgroundConfig = (settings: SettingsSnapshot, customImage?: { name: string; url: string } | null) => {
     const tuning = (mode: keyof typeof BACKGROUND_TUNING_DEFAULTS) => ({
         tuning: { ...BACKGROUND_TUNING_DEFAULTS[mode], ...settings.backgroundTunings[mode] },
     });
@@ -162,6 +167,9 @@ export const buildBackgroundConfig = (settings: SettingsSnapshot) => {
         nomand: tuning('nomand'),
         sora: tuning('sora'),
         url: { items: [], selectedId: null },
+        /* 上游的 `customImage` 形状是 `{ id, name, url }`（`definition.ts` 的 `MonetBackgroundImage`）。
+         * id 用固定值：这是一张全局图，不是一组可选图。 */
+        ...(customImage ? { customImage: { id: 'spw-custom-background', name: customImage.name, url: customImage.url } } : {}),
     };
 };
 
@@ -259,7 +267,7 @@ export const buildTuningBundle = (
     return bundle as VisualizerTuningBundle;
 };
 
-export const buildConfig = ({ settings, track, theme, subtitleTheme, isDaylight, seed }: PublisherInputs): ObsBrowserSourceConfig => {
+export const buildConfig = ({ settings, track, theme, subtitleTheme, isDaylight, seed, customImage }: PublisherInputs): ObsBrowserSourceConfig => {
     const appearance = settings.appearance;
     const subtitle = settings.subtitle;
     const lyrics = buildLyricData(track);
@@ -318,7 +326,7 @@ export const buildConfig = ({ settings, track, theme, subtitleTheme, isDaylight,
             transparent: settings.transparentPlayerBackground === true,
             isDaylight,
         }),
-        background: buildBackgroundConfig(settings) as ObsBrowserSourceConfig['background'],
+        background: buildBackgroundConfig(settings, customImage) as ObsBrowserSourceConfig['background'],
         lyricsFontScale: clamp(appearance.fontScale, 0.85, 1.4),
         subtitleFontScale: clamp(subtitle.subtitleFontScale, 0.85, 1.4),
         visualizerOpacity: clamp(appearance.visualizerOpacity, 0.2, 1),
