@@ -418,6 +418,54 @@ const main = async () => {
         check('迁移：旧键已删除、新键已建立',
             migratedSent.newKey === 'mod:room:room' && migratedSent.legacyKey === null,
             JSON.stringify(migratedSent));
+        /* ------------------------------------------------ 9. 全不选后仍留在随机池 -- */
+        /* 另一个会话的产物：点「全不选」只清池子（写显式哨兵），**不关随机开关** ——
+         * 关开关会让上游把随机池视图换成普通样式货架，看起来就是「跳到别的样式」。 */
+        await seed(page, base, {
+            cache: 'sonnet',
+            tree: {
+                styleId: 'sonnet',
+                randomVisualizerModePerSong: true,
+                randomVisualizerModes: ['sonnet', 'tempera', 'lumiere'],
+            },
+            mods: MODS,
+            viz: VISUALIZERS,
+            access: {},
+        });
+        await boot(page, base);
+        await openSettings(page);
+        await waitFor(page, () => document.querySelector('[data-spw-random-pool]') !== null, 10_000, 'random pool');
+        /* 按文案找「全不选」：kit 的 `<Button>` 不透传 `data-*`（它只接 onClick/variant/…），
+         * 所以源码里那个 `data-spw-random-select-none` 不会出现在 DOM 上 —— 这是另一个会话的
+         * 小疏漏，不影响行为，但测试不能依赖它。 */
+        const noneClick = await page.evaluate(() => {
+            const pool = document.querySelector('[data-spw-random-pool]');
+            const buttons = pool ? [...pool.querySelectorAll('button')] : [];
+            const button = buttons.find(item => /全不选|select none|clear/i.test(item.textContent || ''));
+            if (!button) return { clicked: false, labels: buttons.map(item => item.textContent) };
+            button.click();
+            return { clicked: true, label: button.textContent };
+        });
+        check('全不选：按钮存在并已点击', noneClick.clicked === true, JSON.stringify(noneClick));
+        await new Promise(r => setTimeout(r, 500));
+        await new Promise(r => setTimeout(r, 500));
+        const poolAfter = await page.evaluate(() => {
+            const configs = window.__FAKE_CONFIGS__ ?? [];
+            const last = configs[configs.length - 1] ?? null;
+            const pool = document.querySelector('[data-spw-random-pool]');
+            return {
+                poolPresent: pool !== null,
+                perSong: last?.randomVisualizerModePerSong ?? null,
+                pool: last?.randomVisualizerModes ?? null,
+                checked: pool ? pool.querySelectorAll('[aria-checked="true"]').length : 0,
+            };
+        });
+        check('全不选：仍留在随机池界面', poolAfter.poolPresent === true, JSON.stringify(poolAfter));
+        check('全不选：随机开关保持开启', poolAfter.perSong === true, String(poolAfter.perSong));
+        check('全不选：池子写成显式空哨兵',
+            Array.isArray(poolAfter.pool) && poolAfter.pool.length === 1
+                && String(poolAfter.pool[0]).startsWith('__spw_random_pool_none__'),
+            JSON.stringify(poolAfter.pool));
     } finally {
         await browser.close();
         server.close();
