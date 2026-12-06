@@ -1,8 +1,6 @@
 /* Background registry stand-in for the settings window: the six built-in backgrounds and their real
  * settings cards. Only the panels are reused here — this bundle renders no background itself. */
-import React, { useCallback, useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Group, Row, Segmented, Toggle, type SettingsGroupDef } from '@/components/modal/settings/kit';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     DEFAULT_LATENT_BACKGROUND_TUNING,
     DEFAULT_MONET_BACKGROUND_TUNING,
@@ -14,66 +12,25 @@ import LatentBackgroundSettingsCard from '@/components/visualizer/backgrounds/la
 import { MonetBackgroundSettingsCard } from '@/components/visualizer/backgrounds/monet/MonetBackgroundSettingsCard';
 import NomandBackgroundSettingsCard from '@/components/visualizer/backgrounds/nomand/NomandBackgroundSettingsCard';
 import SoraBackgroundSettingsCard from '@/components/visualizer/backgrounds/sora/SoraBackgroundSettingsCard';
-import { clearCustomBackground, isBackgroundScopeOn, readCustomBackground, saveCustomBackground, setBackgroundScopeEnabled, type BackgroundScope } from '~/model/customBackground';
+import { clearCustomBackground, readActiveScope, readCustomBackground, saveCustomBackground, subscribeActiveScope, type BackgroundScope } from '~/model/customBackground';
 import { useSettingsStore } from '~/model/settings';
 import { bridgeOn, getBridge } from '~/bridge';
 
 export type VisualizerBackgroundMode = 'common' | 'monet' | 'nomand' | 'latent' | 'url' | 'sora';
 
-/** 范围编辑组（本岛自己的组，不占用上游的组 id）。 */
-const SCOPE_GROUP: SettingsGroupDef = { id: 'spw-custom-background-scope', titleKey: 'options.customBackgroundScopeTitle' };
-
 /**
- * 把「自定义背景图」的三档范围编辑接在上游卡片**上方**。
+ * 把「自定义背景图」的动作（图 + 上传 + 清空）喂给上游卡片。
  *
- * 为什么用 render-prop 而不是直接把范围切换塞进上游卡片：那张卡是上游源码，改它要走
- * `vite.config.ts` 的 surgery，而范围是我们自己的概念（上游只有「全局一张」）。
- * 在它外面套一层，既能保留上游的「封面 / 自定义图片」两档与上传按钮原样，又不用改上游代码。
- *
- * 范围三档：**全局 / 当前样式 / 当前歌曲**，后两档可以同时开启（`useCustomBackgroundActions`）。
+ * 范围选择那一行**不在这里**：它由 `vite.config.ts` 的 surgery 插进上游卡片的「背景来源」组内部
+ * （见 `chrome/SpwCustomBackgroundScope.tsx`），与「背景来源」「上传背景图」同属一张卡。
+ * 两者通过 `model/customBackground.ts` 的 `readActiveScope` / `subscribeActiveScope` 共享
+ * 「当前编辑哪一档」—— surgery 插进去的组件拿不到这里的 props，所以走 localStorage + 事件。
  */
 const CustomBackgroundProvider: React.FC<{
     children: (actions: ReturnType<typeof useCustomBackgroundActions>) => React.ReactNode;
 }> = ({ children }) => {
     const actions = useCustomBackgroundActions();
-    const { t } = useTranslation();
-    const { scope, setScope, enabled, onToggle } = actions;
-    const styleId = useSettingsStore(state => state.visualizerMode);
-
-    return (
-        <div data-spw-custom-background-scope={scope}>
-            <Group def={SCOPE_GROUP}>
-                <Row label={t('options.customBackgroundScope')} hint={t('options.customBackgroundScopeHint')}>
-                    <Segmented<BackgroundScope>
-                        value={scope}
-                        options={[
-                            { value: 'global', label: t('options.customBackgroundScopeGlobal') },
-                            { value: 'style', label: t('options.customBackgroundScopeStyle') },
-                            { value: 'song', label: t('options.customBackgroundScopeSong') },
-                        ]}
-                        onChange={next => setScope(next)}
-                    />
-                </Row>
-                {/* 全局档没有开关：有图就算开，清掉图就等于关。另两档可以各自单独开关，
-                 * 于是「这首歌唱这个样式时用这张图」可以两档同时开着。 */}
-                {scope === 'global' ? null : (
-                    <Row
-                        label={t('options.customBackgroundEnable')}
-                        hint={scope === 'style'
-                            ? t('options.customBackgroundEnableStyleHint', { style: styleId })
-                            : t('options.customBackgroundEnableSongHint')}
-                    >
-                        <Toggle
-                            checked={enabled}
-                            disabled={actions.image === null}
-                            onChange={onToggle}
-                        />
-                    </Row>
-                )}
-            </Group>
-            {children(actions)}
-        </div>
-    );
+    return <div data-spw-custom-background-scope={actions.scope}>{children(actions)}</div>;
 };
 
 /**
@@ -112,27 +69,38 @@ const useCurrentSongId = (): string | null => {
 const useCustomBackgroundActions = () => {
     const styleId = useSettingsStore(state => state.visualizerMode);
     const songId = useCurrentSongId();
-    const [scope, setScope] = useState<BackgroundScope>('global');
+    /* 当前编辑哪一档：与 SpwCustomBackgroundScope（surgery 插进卡片的那一行）共享同一个 localStorage 键。 */
+    const [scope, setScope] = useState<BackgroundScope>(() => readActiveScope());
+    useEffect(() => subscribeActiveScope(setScope), []);
     const [image, setImage] = useState<{ name: string; url: string } | null>(null);
     const [loading, setLoading] = useState(true);
-    const [enabled, setEnabled] = useState(false);
 
     /** 当前这一档绑定的目标 id（全局档是 null）。 */
     const target = scope === 'global' ? null : scope === 'style' ? styleId : songId;
 
+    /* 切档时只认**最后一次**请求的结果。
+     *
+     * `alive` 标志（cleanup 里置 false）挡不住真正的竞态：切档 A→B 时，A 的 IndexedDB 读可能比 B
+     * 晚完成，而 A 的 cleanup 已经跑过、B 的请求已经发出 —— 两次读都在飞，先发后到就会把界面
+     * 停在上一档的图上（实测：切到「全局」仍显示「当前歌曲」那张 song.png）。序号单调递增，
+     * 回调只认自己的序号，晚到的一律丢弃。 */
+    const requestSeq = useRef(0);
+
     const reload = useCallback((nextScope: BackgroundScope, nextTarget: string | null) => {
-        let alive = true;
+        const seq = ++requestSeq.current;
         setLoading(true);
         void readCustomBackground(nextScope, nextTarget).then(stored => {
-            if (!alive) return;
+            if (seq !== requestSeq.current) return;
             setImage(stored === null ? null : { name: stored.name, url: stored.url });
-            setEnabled(nextScope === 'global' ? stored !== null : isBackgroundScopeOn(nextScope, nextTarget));
             setLoading(false);
         });
-        return () => { alive = false; };
     }, []);
 
-    useEffect(() => reload(scope, target), [scope, target, reload]);
+    useEffect(() => {
+        reload(scope, target);
+        // 卸载时让在飞的读取失效。
+        return () => { requestSeq.current += 1; };
+    }, [scope, target, reload]);
 
     const onUpload = useCallback(async (files: File[]) => {
         const file = files[0];
@@ -142,28 +110,18 @@ const useCustomBackgroundActions = () => {
         if (result.ok) {
             const stored = await readCustomBackground(scope, target);
             setImage(stored === null ? null : { name: stored.name, url: stored.url });
-            setEnabled(true);
         }
         setLoading(false);
         return result;
     }, [scope, target]);
-
     const onClear = useCallback(async () => {
         setLoading(true);
         await clearCustomBackground(scope, target);
         setImage(null);
-        setEnabled(false);
         setLoading(false);
     }, [scope, target]);
 
-    /** 开关某一档。全局档没有开关（有图就算开），所以这里只处理另两档。 */
-    const onToggle = useCallback((on: boolean) => {
-        if (scope === 'global') return;
-        setBackgroundScopeEnabled(scope, target, on);
-        setEnabled(on);
-    }, [scope, target]);
-
-    return { scope, setScope, image, loading, enabled, onUpload, onClear, onToggle };
+    return { scope, setScope, image, loading, onUpload, onClear };
 };
 
 export const DEFAULT_VISUALIZER_BACKGROUND_MODE: VisualizerBackgroundMode = 'latent';
@@ -235,8 +193,11 @@ const entries: BackgroundEntry[] = [
         ),
         renderSettingsPanel: props => (
             <CustomBackgroundProvider>
-                {({ image, loading, onUpload, onClear }) => (
+                {({ image, loading, onUpload, onClear, scope }) => (
                     <MonetBackgroundSettingsCard
+                        /* key 让切档时重挂载：上游卡片把上传文件名存在自己的 eedback state 里，
+                         * 不重挂就会一直显示上一档的文件名（实测切到「全局」仍显示「当前歌曲」那张）。 */
+                        key={scope}
                         t={props.t}
                         tuning={props.config?.monet?.tuning ?? DEFAULT_MONET_BACKGROUND_TUNING}
                         onTuningChange={props.actions?.monet?.onTuningChange}
@@ -266,8 +227,10 @@ const entries: BackgroundEntry[] = [
         ),
         renderSettingsPanel: props => (
             <CustomBackgroundProvider>
-                {({ image, loading, onUpload, onClear }) => (
+                {({ image, loading, onUpload, onClear, scope }) => (
                     <NomandBackgroundSettingsCard
+                        /* 同莫奈：切档重挂载，清掉卡片自己的 feedback state。 */
+                        key={scope}
                         t={props.t}
                         tuning={props.config?.nomand?.tuning ?? DEFAULT_NOMAND_BACKGROUND_TUNING}
                         onTuningChange={props.actions?.nomand?.onTuningChange}

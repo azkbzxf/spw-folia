@@ -27,17 +27,14 @@
  *
  * 图进 IndexedDB（`spw-folia-custom-background`）：一张手机拍的图 base64 后常有几 MB，
  * localStorage 的 5–10 MB 配额塞不下，写满还会连带把设置树写坏。
- * 每档的**开关**（一个布尔）反而很小，进 localStorage —— 它要在首帧就能读到，
- * 而 IndexedDB 是异步的，首帧读不到会造成「开页面先闪一下封面再变」。
+ * 没有「开关」这一层：某一档存着图就算它生效，清掉图就等于关掉它。用户只有一个动作
+ * （放图 / 清图），不必再理解「图还在但开关关着」这种中间态。
  */
 import { useSettingsStore } from '~/model/settings';
 
 const DB_NAME = 'spw-folia-custom-background';
 const DB_STORE = 'images';
 const DB_VERSION = 1;
-
-/** localStorage：各档的开关。 */
-export const CUSTOM_BACKGROUND_ENABLED_KEY = 'spw-folia.customBackground.enabled.v1';
 
 /** 三档范围。 */
 export type BackgroundScope = 'global' | 'style' | 'song';
@@ -53,6 +50,51 @@ const scopeKey = (scope: BackgroundScope, target: string | null): string => {
     if (scope === 'global') return 'global';
     if (target === null) return `${scope}:__none__`;
     return `${scope}:${target}`;
+};
+
+/* ---------------------------------------------------------------- 当前编辑哪一档 ----
+ *
+ * 「作用范围」那一行是 surgery 插进上游卡片里的独立组件，拿不到 Provider 的 props，
+ * 所以「当前编辑哪一档」用 localStorage + 自定义事件在两者之间同步。
+ *
+ * 它**不是设置**（不随设置树持久化、不进配置导入导出）：换一台机器没有意义，
+ * 它只表示「这个窗口此刻在看哪一档」。但仍写 localStorage，好让重开设置窗时停在原处。
+ */
+const ACTIVE_SCOPE_KEY = 'spw-folia.customBackground.activeScope.v1';
+const ACTIVE_SCOPE_EVENT = 'spw-folia:custom-background-scope';
+
+/** 读当前编辑的那一档（坏值回落全局）。 */
+export const readActiveScope = (): BackgroundScope => {
+    try {
+        const raw = typeof window === 'undefined' ? null : window.localStorage.getItem(ACTIVE_SCOPE_KEY);
+        return raw === 'style' || raw === 'song' ? raw : 'global';
+    } catch {
+        return 'global';
+    }
+};
+
+/** 写当前编辑的那一档，并通知另一个组件。 */
+export const writeActiveScope = (scope: BackgroundScope): void => {
+    try {
+        window.localStorage.setItem(ACTIVE_SCOPE_KEY, scope);
+    } catch {
+        /* 没有记忆而已 */
+    }
+    try {
+        window.dispatchEvent(new CustomEvent(ACTIVE_SCOPE_EVENT, { detail: scope }));
+    } catch {
+        /* 事件发不出去也不影响当前渲染 */
+    }
+};
+
+/** 订阅「当前编辑的那一档」的变化。 */
+export const subscribeActiveScope = (listener: (scope: BackgroundScope) => void): (() => void) => {
+    const handler = (event: Event) => {
+        const detail = (event as CustomEvent<BackgroundScope>).detail;
+        listener(detail === 'style' || detail === 'song' ? detail : 'global');
+    };
+    window.addEventListener(ACTIVE_SCOPE_EVENT, handler);
+    return () => window.removeEventListener(ACTIVE_SCOPE_EVENT, handler);
 };
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -78,54 +120,6 @@ const openDb = (): Promise<IDBDatabase | null> => {
     });
     return dbPromise;
 };
-
-/* ----------------------------------------------------------------------------------- 开关 ---- */
-
-const localStorageSafe = (): Storage | null => {
-    try {
-        return typeof window === 'undefined' ? null : window.localStorage;
-    } catch {
-        return null;
-    }
-};
-
-/** 读全部开关。缺省视为**关闭**（全局档除外：全局图存在就算开）。 */
-export const readBackgroundSwitches = (): Record<string, boolean> => {
-    const store = localStorageSafe();
-    if (!store) return {};
-    try {
-        const raw = store.getItem(CUSTOM_BACKGROUND_ENABLED_KEY);
-        if (raw === null) return {};
-        const parsed: unknown = JSON.parse(raw);
-        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-        const out: Record<string, boolean> = {};
-        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-            if (typeof value === 'boolean') out[key] = value;
-        }
-        return out;
-    } catch {
-        return {};
-    }
-};
-
-const writeBackgroundSwitch = (scope: BackgroundScope, target: string | null, on: boolean): void => {
-    const store = localStorageSafe();
-    if (!store) return;
-    try {
-        const all = readBackgroundSwitches();
-        const key = scopeKey(scope, target);
-        if (on) all[key] = true;
-        else delete all[key];
-        if (Object.keys(all).length === 0) store.removeItem(CUSTOM_BACKGROUND_ENABLED_KEY);
-        else store.setItem(CUSTOM_BACKGROUND_ENABLED_KEY, JSON.stringify(all));
-    } catch {
-        /* 没有记忆而已 */
-    }
-};
-
-/** 某一档是否开着。全局档没有开关：有图就是开。 */
-export const isBackgroundScopeOn = (scope: BackgroundScope, target: string | null): boolean =>
-    scope === 'global' ? true : readBackgroundSwitches()[scopeKey(scope, target)] === true;
 
 /* ------------------------------------------------------------------------------------- 图 ---- */
 
@@ -189,13 +183,11 @@ export const saveCustomBackground = async (
         }
     });
     if (!saved) return { ok: false, error: '保存背景图失败' };
-    // 传图即视为「这一档要启用」：用户选图的动作本身就是「我想用它」。
-    writeBackgroundSwitch(scope, target, true);
     useSettingsStore.getState().bumpLocalThemeRevision();
     return { ok: true };
 };
 
-/** 清掉某一档的图（连同它的开关）。 */
+/** 清掉某一档的图。清掉就等于关掉这一档 —— 没有单独的开关。 */
 export const clearCustomBackground = async (
     scope: BackgroundScope = 'global',
     target: string | null = null,
@@ -213,31 +205,31 @@ export const clearCustomBackground = async (
             }
         });
     }
-    writeBackgroundSwitch(scope, target, false);
-    useSettingsStore.getState().bumpLocalThemeRevision();
-};
-
-/** 单独开关某一档（不动图）。 */
-export const setBackgroundScopeEnabled = (
-    scope: BackgroundScope,
-    target: string | null,
-    on: boolean,
-): void => {
-    writeBackgroundSwitch(scope, target, on);
     useSettingsStore.getState().bumpLocalThemeRevision();
 };
 
 /**
- * 选出**当前应该生效**的那一张图：歌曲 > 样式 > 全局。
+ * 选出**当前应该生效**的那一档：歌曲 > 样式 > 全局。
  *
- * 返回 `null` 表示没有可用的自定义图，调用方回落到封面（原有行为）。
- * 只读开关与 IndexedDB 的键，不碰图本身 —— 图由调用方按需再读，避免每帧搬几 MB。
+ * 三档都**没有开关**：某一档存着图就算它生效，清掉图就等于关掉它。用户只有一个动作
+ * （放图 / 清图），不必再理解「图还在但开关关着」这种中间态。
+ *
+ * **「有图」必须在这一层判**，不能先选档再去读：否则当前歌曲没有图时，会先选中歌曲档、
+ * 读到 null、然后直接回落到封面 —— 明明样式档和全局档都有图却被跳过。所以这里按优先级
+ * 找**第一个真的有图**的档，找不到才返回 null（那时才回落到封面）。
  */
-export const resolveBackgroundScope = (
+export const resolveBackgroundScope = async (
     styleId: string | null,
     songId: string | null,
-): { scope: BackgroundScope; target: string | null } | null => {
-    if (songId !== null && isBackgroundScopeOn('song', songId)) return { scope: 'song', target: songId };
-    if (styleId !== null && isBackgroundScopeOn('style', styleId)) return { scope: 'style', target: styleId };
-    return { scope: 'global', target: null };
+): Promise<{ scope: BackgroundScope; target: string | null; image: CustomBackgroundImage } | null> => {
+    const candidates: Array<{ scope: BackgroundScope; target: string | null }> = [];
+    if (songId !== null) candidates.push({ scope: 'song', target: songId });
+    if (styleId !== null) candidates.push({ scope: 'style', target: styleId });
+    candidates.push({ scope: 'global', target: null });
+
+    for (const candidate of candidates) {
+        const image = await readCustomBackground(candidate.scope, candidate.target);
+        if (image !== null) return { ...candidate, image };
+    }
+    return null;
 };

@@ -422,11 +422,11 @@ export const useConfigPublisher = (): void => {
         const loadCustomBackground = () => {
             const style = useSettingsStore.getState().visualizerMode;
             const song = currentSongId();
-            const picked = resolveBackgroundScope(style, song);
-            if (picked === null) return;
-            void readCustomBackground(picked.scope, picked.target).then(image => {
+            /* `resolveBackgroundScope` 按 歌曲 > 样式 > 全局 找**第一个真有图**的档，并把图一并带回，
+             * 所以这里不需要二次读库。 */
+            void resolveBackgroundScope(style, song).then(picked => {
                 if (disposed) return;
-                const next = image === null ? null : { name: image.name, url: image.url };
+                const next = picked === null ? null : { name: picked.image.name, url: picked.image.url };
                 const changed = next?.url !== customBackgroundImage?.url;
                 customBackgroundImage = next;
                 if (changed) sync();

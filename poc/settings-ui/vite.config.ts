@@ -414,10 +414,57 @@ const SETTINGS_SURGERY: SettingsSurgeryFile[] = [
             },
         ],
     },
+    /* 自定义背景图的范围选择器，插进莫奈 / 漫游「背景来源」组的**内部**。
+     *
+     * 为什么不放在卡片外面另起一组：那会让「作用范围」和「背景来源」分成两张卡，用户要读两处
+     * 才知道自己改的是哪一档的图。它们回答的是同一个问题（这张图给谁用），放在同一组里才对。
+     *
+     * 插在「背景来源」那一行之后、「上传背景图」之前：先选作用范围，再给这一档传图。
+     *
+     * ⚠️ 必须复用 `SETTINGS_SURGERY.find()` 的第一个匹配条目：同 suffix 的第二个条目会被静默忽略。 */
     {
-        suffix: '/components/visualizer/tempera/TemperaSettingsPanel.tsx',
+        suffix: '/components/visualizer/backgrounds/monet/MonetBackgroundSettingsCard.tsx',
         edits: [
             {
+                what: 'spw custom background scope row (monet)',
+                find: "                        onChange={(value) => onTuningChange?.({ backgroundSource: value })}\n"
+                    + "                    />\n"
+                    + "                </Row>\n",
+                replace: "                        onChange={(value) => onTuningChange?.({ backgroundSource: value })}\n"
+                    + "                    />\n"
+                    + "                </Row>\n"
+                    + "                <SpwCustomBackgroundScope />\n",
+            },
+            {
+                what: 'spw custom background scope import (monet)',
+                find: /^import \{\r?\n    DEFAULT_MONET_BACKGROUND_TUNING,/m,
+                replace: "import SpwCustomBackgroundScope from '~/chrome/SpwCustomBackgroundScope';\nimport {\n    DEFAULT_MONET_BACKGROUND_TUNING,",
+            },
+        ],
+    },
+    {
+        suffix: '/components/visualizer/backgrounds/nomand/NomandBackgroundSettingsCard.tsx',
+        edits: [
+            {
+                what: 'spw custom background scope row (nomand)',
+                find: "                        onChange={setSource}\n"
+                    + "                    />\n"
+                    + "                </Row>\n",
+                replace: "                        onChange={setSource}\n"
+                    + "                    />\n"
+                    + "                </Row>\n"
+                    + "                <SpwCustomBackgroundScope />\n",
+            },
+            {
+                what: 'spw custom background scope import (nomand)',
+                find: /^import \{ DEFAULT_NOMAND_BACKGROUND_TUNING/m,
+                replace: "import SpwCustomBackgroundScope from '~/chrome/SpwCustomBackgroundScope';\nimport { DEFAULT_NOMAND_BACKGROUND_TUNING",
+            },
+        ],
+    },
+    {
+        suffix: '/components/visualizer/tempera/TemperaSettingsPanel.tsx',
+        edits: [            {
                 what: 'tempera image layer group',
                 find: '            <Group def={IMAGE_GROUP}>\n                <TemperaImageLayerControls\n                    images={temperaTuning.layerImages}\n                    depth={temperaTuning.layerImageDepth}\n                    frequency={temperaTuning.layerImageFrequency}\n                    rangeInputClass={rangeInputClass}\n                    isDaylight={isDaylight}\n                    onCommit={patch => onTemperaTuningChange?.(patch)}\n                />\n            </Group>\n\n',
                 replace: '',
