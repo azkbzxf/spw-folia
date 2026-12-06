@@ -89,4 +89,33 @@ class FoliaPlaybackControlsTest {
         )
         // 1.19 上它是固定的业务名；1.20 上是混淆名。两种都合法，只要求**不是** missing。
     }
+
+    /**
+     * 队列模式枚举必须解析成**枚举类**，而不是「随便哪个无参枚举 getter 的返回类型」。
+     *
+     * 审计 M1 的回归：旧实现用 `declaredMethods.firstOrNull { it.returnType.isEnum }` —— 方法表
+     * 是被打乱的，宿主一旦给状态类再加一个枚举型属性（「音质档位」之类），选哪个就由打乱后的
+     * 顺序决定。1.20.0 上它恰好只有一个 enum getter，所以「现在不错」是侥幸，不是结构保证。
+     *
+     * 现在的实现走 `HostMemberResolver.matchByType`（字段顺序优先）并要求**唯一命中**，不唯一
+     * 就返回 null 交给固定名兜底。这条断言钉两件事：
+     *  - 真实宿主上仍然能解析出枚举（不能因为加了「唯一」就变成永远 null）；
+     *  - 解析出来的**是枚举**，不是 `List` / `int` 之类被误认的返回类型。
+     */
+    @Test
+    fun `the queue mode enum is resolved uniquely and really is an enum`() {
+        val jar = hostJar()
+        assumeTrue("no SPW host jar on this machine (set SPW_HOST_JAR)", jar != null)
+        val loader = loaderFor(requireNotNull(jar))
+        val roles = FoliaPlaybackControls.probeRoles(loader)
+        assertTrue("probe should not fail outright: $roles", !roles.containsKey("error"))
+        val modeName = roles["queueMode"]
+        assertTrue(
+            "the queue mode must resolve on the real host (got $modeName); if this is 'missing', the " +
+                "uniqueness rule or the field-order walk regressed",
+            modeName != null && modeName != "missing",
+        )
+        val modeClass = Class.forName(requireNotNull(modeName), false, loader)
+        assertTrue("$modeName must be an enum, got ${modeClass.superclass}", modeClass.isEnum)
+    }
 }

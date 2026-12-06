@@ -612,19 +612,42 @@ internal object FoliaPlaybackControls {
     }
 
     /**
-     * 队列模式枚举：状态类里第一个「返回枚举、无参」的 getter 的返回类型。
+     * 队列模式枚举：状态类里**唯一**一个「返回枚举、无参」的 getter 的返回类型。
      *
      * 1.19.x 是 `PlaybackQueue$Mode`（固定名，直接 load）；1.20 它是状态类的嵌套类型，
      * 名字被混淆，只能从状态类的成员形状反推。找不到返回 null，调用方退回固定名。
+     *
+     * **必须唯一命中，且顺序取自字段表**（审计 M1）：
+     *
+     *  - 旧写法用 `declaredMethods.firstOrNull` —— `getDeclaredMethods()` 的方法表是**被打乱的**
+     *    （见 `HostMemberResolver.fieldAccessorsInOrder` 的实测记录），一旦宿主给状态类再加一个
+     *    枚举型属性（「音质档位」之类），选哪个就由打乱后的顺序决定。1.20.0 上它恰好只有一个
+     *    enum getter，所以**现在不错，但那是侥幸唯一，不是结构上唯一**。
+     *  - 走 [HostMemberResolver.matchByType] 拿到「字段顺序优先」的候选列表，再要求 size == 1。
+     *    不唯一就返回 null 交给固定名兜底 —— 与 `HostMenuDiscovery.unique(...)` 同一条纪律：
+     *    选错会静默污染 `changePlaybackMode`（收到错类型枚举 → `IllegalArgumentException`），
+     *    而返回 null 只是退回上一层的固定名。
      */
     private fun resolveQueueModeClass(
         loader: ClassLoader,
         controllerClass: Class<*>,
         stateClass: Class<*>,
     ): Class<*>? = runCatching {
-        stateClass.declaredMethods.firstOrNull { method ->
+        val candidates = HostMemberResolver.matchByType(stateClass) { method ->
             method.parameterCount == 0 && method.returnType.isEnum
-        }?.returnType
+        }.map { it.returnType }.distinct()
+        when (candidates.size) {
+            1 -> candidates.single()
+            0 -> null
+            else -> {
+                logResolve(
+                    "queue-mode",
+                    "ambiguous: ${candidates.size} enum getters on ${stateClass.name} " +
+                        "(${candidates.joinToString { it.name }}); falling back to the pinned name"
+                )
+                null
+            }
+        }
     }.getOrNull()
 
     private fun resolveQueueItemClass(loader: ClassLoader, stateClassForItems: Class<*>?): Class<*> {

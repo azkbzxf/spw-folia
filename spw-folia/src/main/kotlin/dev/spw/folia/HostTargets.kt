@@ -125,8 +125,9 @@ internal object HostTargets {
     private const val NAVIGATOR = "com.xuncorp.voxzen.ui.navigation.Navigator"
     private const val STATE = "androidx.compose.runtime.State"
     private const val COMPOSER = "androidx.compose.runtime.Composer"
-    private const val FUNCTION0 = "kotlin.jvm.functions.Function0"
-    private const val FUNCTION2 = "kotlin.jvm.functions.Function2"
+    /* FUNCTION0 / FUNCTION2 曾经只被 [resolveParts] 那条写错的 bridge 形状用到（`size == 3` +
+     * 第 1/2 参为 Function0/Function2）。判据改成「首参自指 + 尾部 (int, Object)」之后它们没有
+     * 消费方了，所以一并删掉 —— 留着会让人以为 bridge 的形状仍然由这两个类型决定。 */
     private const val OBJECT = "java.lang.Object"
     private const val MUTABLE_STATE = "Landroidx/compose/runtime/MutableState;"
 
@@ -657,10 +658,22 @@ internal object HostTargets {
             val bridge = scopeClass.declaredMethods.firstOrNull { m ->
                 java.lang.reflect.Modifier.isStatic(m.modifiers) &&
                     m.returnType == Void.TYPE &&
-                    m.parameterTypes.size == 3 &&
+                    /* 与 [validateMenu] 的判据**必须逐字一致**。
+                     *
+                     * 这里曾经写 `parameterTypes.size == 3` + 第 1/2 参为 `(Function0, Function2)`，
+                     * 那是**接口方法** `item(onClick, content)` 的形状，不是 `item$default` 的：
+                     * `item$default` 是「全部参数 + 尾部 `(int, Object)`」的静态 bridge，1.19 上已是
+                     * 5 参、1.20 变成 10 参 `(scope, Function2, Function0, Modifier, Function2,
+                     * Function2, Z, Z, int, Object)`。
+                     *
+                     * 后果不是抛错，而是这条 `scan()` 兜底层**恒不命中** —— `deepResolve` 把它当
+                     * 「结构发现的第二意见」，它却永远给不出第二意见，而失败日志只写「could not
+                     * locate the 更多 flyout」，看不出「scan 是因为形状写错才没命中」。这正是
+                     * 反混淆建议要避免的那种「看起来有兜底、其实是死的」。（审计 M4） */
+                    m.parameterTypes.size >= 4 &&
                     m.parameterTypes[0] == scopeClass &&
-                    m.parameterTypes[1].name == FUNCTION0 &&
-                    m.parameterTypes[2].name == FUNCTION2
+                    m.parameterTypes[m.parameterTypes.size - 2] == Integer.TYPE &&
+                    m.parameterTypes[m.parameterTypes.size - 1].name == OBJECT
             } ?: continue
             val other = uiParams.first { it != name }
             return candidate.copy(
