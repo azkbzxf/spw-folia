@@ -38,6 +38,62 @@ import { useSettingsStore } from '~/model/settings';
 export const LOCAL_THEME_COLORS_KEY = 'spw-folia.localTheme.colors.v1';
 /** localStorage：单样式取到的颜色，键是 `localTheme.<styleId>`。 */
 export const localThemeColorsKeyFor = (styleId: string): string => `spw-folia.localTheme.colors.v1.${styleId}`;
+
+/** localStorage：手动选的背景色（第三种色源，与图片互斥）。全局一档。 */
+export const LOCAL_THEME_COLOR_KEY = 'spw-folia.localTheme.color.v1';
+/** localStorage：单样式手动选的背景色。 */
+export const localThemeColorKeyFor = (styleId: string): string => `spw-folia.localTheme.color.v1.${styleId}`;
+
+/** 可被用户显式覆盖的那几个派生颜色。`backgroundColor` 就是手选色本身，不在此列。 */
+export type DerivedColorKey = 'primaryColor' | 'secondaryColor' | 'accentColor';
+const DERIVED_KEYS: readonly DerivedColorKey[] = ['primaryColor', 'secondaryColor', 'accentColor'];
+
+/** localStorage：派生颜色的显式覆盖（一个 JSON 对象，全局一档）。 */
+export const LOCAL_THEME_OVERRIDES_KEY = 'spw-folia.localTheme.overrides.v1';
+export const localThemeOverridesKeyFor = (styleId: string): string => `spw-folia.localTheme.overrides.v1.${styleId}`;
+
+/** 派生颜色的显式覆盖；缺省表示「跟自动派生」。 */
+export type ThemeColorOverrides = Partial<Record<DerivedColorKey, string>>;
+
+/** 读某个作用域的派生颜色覆盖。坏值、空对象都返回 null。 */
+export const readLocalThemeOverrides = (styleId: string | null): ThemeColorOverrides | null => {
+    const store = localStorageSafe();
+    if (!store) return null;
+    try {
+        const raw = store.getItem(styleId === null ? LOCAL_THEME_OVERRIDES_KEY : localThemeOverridesKeyFor(styleId));
+        if (raw === null) return null;
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+        const source = parsed as Record<string, unknown>;
+        const overrides: ThemeColorOverrides = {};
+        for (const key of DERIVED_KEYS) {
+            const value = source[key];
+            if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim())) {
+                overrides[key] = value.trim().toLowerCase();
+            }
+        }
+        return Object.keys(overrides).length > 0 ? overrides : null;
+    } catch {
+        return null;
+    }
+};
+
+/** 写某个作用域的派生颜色覆盖；传 null / 空对象等于清掉。 */
+export const writeLocalThemeOverrides = (styleId: string | null, overrides: ThemeColorOverrides | null): void => {
+    const store = localStorageSafe();
+    if (!store) return;
+    try {
+        const key = styleId === null ? LOCAL_THEME_OVERRIDES_KEY : localThemeOverridesKeyFor(styleId);
+        if (overrides === null || Object.keys(overrides).length === 0) {
+            store.removeItem(key);
+        } else {
+            store.setItem(key, JSON.stringify(overrides));
+        }
+    } catch {
+        /* 没有记忆而已 */
+    }
+    bumpLocalThemeRevision();
+};
 /** IndexedDB 库名与 store 名。 */
 const DB_NAME = 'spw-folia-local-theme';
 const DB_STORE = 'images';
@@ -233,10 +289,102 @@ export const clearLocalThemeImage = async (styleId: string | null): Promise<void
 /** 读回某个作用域存着的图片（没有就是 null）。 */
 export const readLocalThemeImage = (styleId: string | null): Promise<string | null> => readImageBlob(styleId);
 
+/* ---------------------------------------------------------------- 手动选色（第三种色源） ----
+ *
+ * 与图片取色**互斥**：一个作用域里要么是一张图，要么是一个手选的背景色，不并存。
+ *
+ * 为什么不并存：两者都是「这个样式该用什么色」的答案，同时存在就必须再定义一套优先级，
+ * 而用户心里只有一个答案 —— 他最后选的那个。互斥让「作用域」这一档只有一个色源，
+ * 界面上也不会出现「图还在但颜色不生效」这种要读文档才懂的状态。
+ *
+ * 存 localStorage（一个 hex，几十字节），不占 IndexedDB；写入时顺手清掉同一作用域的图。
+ */
+
+/** 读某个作用域手动选的背景色（没有就是 null）。 */
+export const readLocalThemeColor = (styleId: string | null): string | null => {
+    const store = localStorageSafe();
+    if (!store) return null;
+    try {
+        const raw = store.getItem(styleId === null ? LOCAL_THEME_COLOR_KEY : localThemeColorKeyFor(styleId));
+        if (raw === null) return null;
+        const trimmed = raw.trim();
+        return /^#[0-9a-f]{6}$/i.test(trimmed) ? trimmed.toLowerCase() : null;
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * 为某个作用域设置手选的背景色，并清掉同一作用域的图片（互斥）。
+ *
+ * [styleId] 为 `null` 表示全局。写完 bump 一次 revision，让发布器立刻重算主题。
+ */
+export const applyLocalThemeColor = async (styleId: string | null, color: string): Promise<void> => {
+    const hex = color.trim().toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(hex)) return;
+    const store = localStorageSafe();
+    if (store) {
+        try {
+            store.setItem(styleId === null ? LOCAL_THEME_COLOR_KEY : localThemeColorKeyFor(styleId), hex);
+        } catch {
+            /* 没有记忆而已 */
+        }
+    }
+    // 互斥：同一作用域里图片退场，连同它派生出来的那组颜色。
+    await writeImageBlob(styleId, null);
+    writeLocalThemeColors(styleId, null);
+    publishProbe({ scope: styleId === null ? 'global' : 'style', styleId, colors: [hex], hasImage: false });
+    bumpLocalThemeRevision();
+};
+
+/** 清掉某个作用域手选的背景色。 */
+export const clearLocalThemeColor = (styleId: string | null): void => {
+    const store = localStorageSafe();
+    if (store) {
+        try {
+            store.removeItem(styleId === null ? LOCAL_THEME_COLOR_KEY : localThemeColorKeyFor(styleId));
+        } catch {
+            /* 没有记忆而已 */
+        }
+    }
+    publishProbe({ scope: 'none', styleId, colors: [], hasImage: false });
+    bumpLocalThemeRevision();
+};
+
+/**
+ * 选出**当前应该生效**的那一档色源：手选色优先，其次图片取色，两层都按 单样式 > 全局 回落。
+ *
+ * 顺序即优先级，完整链路是：**单样式色 > 全局色 > 单样式图 > 全局图 > 封面**。
+ * 手选色排在最前：它是用户直接点出来的一个值，比从图片里推出来的更明确。
+ *
+ * 返回 `null` 表示「没有本地色源」，调用方回落到封面取色（原有行为）。
+ */
+export const resolveLocalThemeSource = (
+    styleId: string | null,
+): { kind: 'color'; color: string; scope: 'style' | 'global' }
+    | { kind: 'image'; colors: string[]; scope: 'style' | 'global' }
+    | null => {
+    if (styleId !== null) {
+        const ownColor = readLocalThemeColor(styleId);
+        if (ownColor !== null) return { kind: 'color', color: ownColor, scope: 'style' };
+    }
+    const globalColor = readLocalThemeColor(null);
+    if (globalColor !== null) return { kind: 'color', color: globalColor, scope: 'global' };
+
+    if (styleId !== null) {
+        const own = readLocalThemeColors(styleId);
+        if (own !== null) return { kind: 'image', colors: own, scope: 'style' };
+    }
+    const global = readLocalThemeColors(null);
+    if (global !== null) return { kind: 'image', colors: global, scope: 'global' };
+    return null;
+};
+
 /**
  * 选出**当前应该生效**的那一档颜色：单样式 > 全局 > 都没有。
  *
- * 三层回落，顺序即优先级。返回 `null` 表示「没有本地取色」，调用方保持原来的主题。
+ * 只覆盖图片取色这一条路；手选色走 [resolveLocalThemeSource]。保留它是为了让已有调用方
+ * （以及诊断探针）不必一起改。
  */
 export const resolveLocalThemeColors = (styleId: string | null): { colors: string[]; scope: 'style' | 'global' } | null => {
     if (styleId !== null) {
@@ -266,6 +414,44 @@ export const themeFromLocalColors = (
     const accent = hexToRgb(colors[1] ?? colors[0]);
     if (!average || !accent) return null;
     return themeFromSample({ average, accent }, name, isLightOverride);
+};
+
+/**
+ * 用手选的背景色生成主题。
+ *
+ * **同样复用 `themeFromSample`**：把选中的色当成「封面平均色」，强调色取同一色。
+ * 于是手选色与图片/封面取色得到的主色、次色、强调色、明暗判定规则完全一致 ——
+ * 用户不需要理解「为什么换一种色源，配色逻辑就变了」。
+ *
+ * 派生出来的那几个颜色仍然可以在面板里逐个改（`themeOverrides`），两者不冲突：
+ * 这里是**默认派生**，那里是**用户显式指定的覆盖**。
+ */
+export const themeFromLocalColor = (
+    color: string,
+    name: string,
+    isLightOverride?: boolean,
+): { theme: Theme; isDaylight: boolean } | null => {
+    const rgb = hexToRgb(color);
+    if (!rgb) return null;
+    return themeFromSample({ average: rgb, accent: rgb }, name, isLightOverride);
+};
+
+/**
+ * 把用户显式指定的派生颜色盖到主题上。
+ *
+ * 这是**覆盖**，不是重算：用户点了「主色」那一格，他要的就是那个值，不该再被对比度规则拉回去。
+ * 所以这里只填值，不动 `isDaylight`（背景侧仍由色源决定，见 `themeFromSample` 的说明）。
+ *
+ * 传 null 时原样返回 —— 「没有覆盖」与「覆盖成空」在这里是同一件事。
+ */
+export const applyThemeOverrides = (theme: Theme, overrides: ThemeColorOverrides | null): Theme => {
+    if (overrides === null) return theme;
+    const next = { ...theme };
+    for (const key of DERIVED_KEYS) {
+        const value = overrides[key];
+        if (value !== undefined) next[key] = value;
+    }
+    return next;
 };
 
 /* ------------------------------------------------------------------------------- internals ---- */

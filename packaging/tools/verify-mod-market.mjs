@@ -634,6 +634,14 @@ async function checkMarketWindow() {
             installButtons: document.querySelectorAll('[data-spw-market-install]').length,
             cards: document.querySelectorAll('[data-spw-market-card]').length,
             incompatible: document.querySelectorAll('[data-spw-market-incompatible]').length,
+            rows: Array.prototype.slice.call(document.querySelectorAll('[data-spw-market-card]'))
+                .map(function (card) {
+                    return {
+                        id: card.getAttribute('data-spw-market-card') || '',
+                        outdated: Boolean(card.querySelector('[data-spw-market-incompatible]')),
+                        installable: Boolean(card.querySelector('[data-spw-market-install]')),
+                    };
+                }),
             categories: Array.prototype.slice.call(document.querySelectorAll('[data-spw-market-card]'))
                 .map(function (n) { return n.getAttribute('data-spw-market-category') || ''; }),
             catalogTotal: (function () {
@@ -699,24 +707,79 @@ async function checkMarketWindow() {
             && got.categories.every((c) => c === '' || c === 'visualizer'),
             { categories: Array.isArray(got.categories) ? [...new Set(got.categories)].slice(0, 6) : null });
 
-        /* C6. Mods that demand a newer Folia than the one bundled here must be shown but NOT
-         * installable.
+        /* C6. Mods whose declared Folia range does not match the bundled version must STILL be
+         * installable — the marker is a notice, not a gate.
          *
-         * Measured on the live catalog with the bundle's own version (read from `mod-host.json`
-         * `folia`, currently 0.7.29): of the 41 `visualizer` entries, 28 require `>=0.8.0` (the `lizi-*`
-         * series, `wave-light`, `room`, `wenflash`, `sweet-lyrics`, `visualizer-kinetic`,
-         * `visualizer-prompt`, …) and 5 carry a `<0.8.0` cap. Installing one of those produces a mod
-         * that loads but never draws — the exact silent failure this market exists to avoid.
+         * This check used to assert the opposite (`installButtons + incompatible <= cards`, i.e. an
+         * outdated card has no install button). That was the old product decision; the user's
+         * requirement is now "let me install an outdated mod and judge for myself", so the assertion
+         * is inverted on purpose. It is NOT relaxed into nothing: it still requires that the mismatch
+         * marker exists at all (otherwise the hint silently disappeared and the assertion would pass
+         * vacuously on an empty catalog), and that every marked card keeps its install button.
          *
-         * The assertion is relational, not a magic number: some cards exist, fewer install buttons
-         * than cards, and the difference must be made up of `incompatible` markers. Any of those
-         * three going to zero means the gate stopped testing anything. */
-        record('C6 mods needing a newer Folia are greyed out, not silently installable',
+         * Measured on the live catalog with `folia: 0.8.2` from `mod-host.json`: 43 `visualizer`
+         * entries, 5 of them mismatched (`huajian`, `visualizer-jump`, `random-pool-plus`,
+         * `bpm-style-director`, `lyric-style-switcher` — all `>=0.7.x <0.8.0` caps), all 5 with a
+         * complete download block. So a correct render has `incompatible > 0` and every one of those
+         * rows also carries `data-spw-market-install`. */
+        const rows = Array.isArray(got.rows) ? got.rows : [];
+        const outdatedRows = rows.filter((row) => row.outdated);
+        record('C6 mods not caught up with the bundled Folia are flagged, and still installable',
             typeof got.cards === 'number' && got.cards > 0
-            && typeof got.installButtons === 'number'
             && typeof got.incompatible === 'number' && got.incompatible > 0
-            && got.installButtons + got.incompatible <= got.cards,
-            { cards: got.cards, installable: got.installButtons, incompatible: got.incompatible });
+            && outdatedRows.length > 0
+            && outdatedRows.every((row) => row.installable),
+            JSON.stringify({
+                cards: got.cards,
+                installable: got.installButtons,
+                incompatible: got.incompatible,
+                // Only the offenders matter for a failure: the full row list would drown the log.
+                notInstallable: outdatedRows.filter((row) => !row.installable).map((row) => row.id).slice(0, 8),
+            }));
+
+        /* C6b. The same has to hold in the DETAIL pane, which is where the old behaviour was most
+         * visible (the install button used to be replaced by a warn-coloured "需更新版本" block).
+         * A row-level fix that leaves the detail pane blocking would be a half fix, and the two are
+         * separate render paths (`ModRow` vs `ModDetail`).
+         *
+         * The detail pane has no `data-spw-market-install` attribute (it uses the kit `Button`), so
+         * the assertion reads the button's TEXT: at least one enabled-looking button in the pane must
+         * carry the install label. The label comes from i18n and the injected page is pinned to
+         * zh-CN (see i18n.ts), so '安装' is the right literal; a locale change would fail loudly here
+         * rather than pass silently. */
+        await evaluate(`(function () {
+            var card = document.querySelector('[data-spw-market-card][data-spw-market-compatible="false"]');
+            if (!card) return 'none';
+            card.click();
+            return 'clicked';
+        })()`);
+        await new Promise((done) => setTimeout(done, 700));
+        const detailRaw = await evaluate(`JSON.stringify((function () {
+            var pane = document.querySelector('[data-spw-market-detail]');
+            if (!pane) return { pane: false };
+            var texts = Array.prototype.slice.call(pane.querySelectorAll('button'))
+                .map(function (n) { return (n.textContent || '').trim(); });
+            var note = pane.querySelector('[data-spw-market-outdated-note]');
+            return {
+                pane: true,
+                note: Boolean(note),
+                // The label itself, not just "some warning": the old wording was a prohibition
+                // ("需更新版本"), the new one is a notice. A regression back to the old copy must fail.
+                noteText: note ? (note.textContent || '').trim() : '',
+                install: texts.indexOf('安装') >= 0,
+                buttons: texts.slice(0, 8),
+            };
+        })())`);
+        let detail = detailRaw;
+        for (let i = 0; i < 3 && typeof detail === 'string'; i += 1) {
+            const trimmed = detail.trim();
+            if (!/^[[{"0-9tfn-]/.test(trimmed)) break;
+            try { detail = JSON.parse(trimmed); } catch { break; }
+        }
+        record('C6b …and the detail pane offers Install too, next to the notice',
+            Boolean(detail) && detail.pane === true && detail.note === true && detail.install === true
+            && typeof detail.noteText === 'string' && detail.noteText.includes('模组未跟进新版本'),
+            JSON.stringify(detail));
     } finally {
         try { child.stdin.write(JSON.stringify({ type: 'command', command: 'close' }) + '\n'); } catch { /* gone */ }
         setTimeout(() => { try { child.kill(); } catch { /* gone */ } }, 800);

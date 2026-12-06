@@ -412,6 +412,10 @@ export const isSupportedCategory = (entry: Pick<ModCatalogEntry, 'category'>): b
  * `visualizer-kinetic` / `visualizer-prompt`），还有 5 条带 `<0.8.0` 上限。内嵌 0.7.29 时
  * **只有 7 条能装且能用**。只按 category 过滤会让用户装下一堆在这棵树上根本不生效的模组 ——
  * 而「装了没效果」正是这个商城最该避免的失败。
+ *
+ * ⚠️ 这个判断**只用来提示，不用来禁止**：结果不匹配的模组照样给安装按钮，界面上标「模组未跟进
+ * 新版本」并说明可能部分可用。用户的原话是「允许安装过时的模组」—— 一个模组可能只是少了几项
+ * 功能，能不能用该由用户自己试，不该由这里替他判死。
  */
 const globalFoliaVersion = (): string | null => {
     if (typeof window === 'undefined') return null;
@@ -472,7 +476,8 @@ const compareSemver = (a: readonly number[], b: readonly number[]): number =>
  * `>=0.8.0 <1.0.0` 这种 catalog 区间是否接受 [version]。
  *
  * 只实现 catalog 里实际出现的两种约束：`>=`/`>` 与 `<`/`<=`。**不认识的写法一律放行** —— 这是
- * 刻意的：这个函数只用来把「确定装不上」的模组灰掉，一个没见过的运算符不应该让用户看不到模组。
+ * 刻意的：这个函数只用来给「可能没跟上」的模组加一句提示，一个没见过的运算符不应该让用户看到
+ * 一条毫无依据的警告。
  */
 export const satisfiesFoliaRange = (range: string | null, version: [number, number, number] | null): boolean => {
     if (range === null || range.trim() === '' || version === null) return true;
@@ -491,9 +496,13 @@ export const satisfiesFoliaRange = (range: string | null, version: [number, numb
 };
 
 /**
- * 这条模组能不能在本插件内嵌的 Folia 上生效：`true` 能、`false` 明确不能、`null` 不知道。
+ * 这条模组声明的 Folia 区间与本插件内嵌版本是否对得上：`true` 对得上、`false` 明确对不上、
+ * `null` 不知道。
  *
- * 返回 `null` 的两种情形（都不该因此隐藏或灰掉模组）：catalog 没给区间，或者页面读不到内嵌版本。
+ * ⚠️ `false` **不是**「不能装」：调用方只拿它决定要不要显示「模组未跟进新版本」这条提示，
+ * 安装按钮照旧给（见 [ModMarketPanel] 里 `outdated` 的用法）。
+ *
+ * 返回 `null` 的两种情形（都不该因此隐藏模组或加提示）：catalog 没给区间，或者页面读不到内嵌版本。
  */
 export const isFoliaCompatible = (
     entry: Pick<ModCatalogEntry, 'foliaRange'>,

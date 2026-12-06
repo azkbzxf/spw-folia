@@ -460,6 +460,7 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
                                         item={item}
                                         active={item.id === selectedId}
                                         progress={progress[item.id] ?? null}
+                                        pending={pending === item.id}
                                         compatible={item.market ? isFoliaCompatible(item.market, embeddedFolia) : null}
                                         t={t}
                                         onOpen={() => {
@@ -669,13 +670,27 @@ const ModRow: React.FC<{
     item: Listing;
     active: boolean;
     progress: ModProgressMessage | null;
+    /** 刚点过安装、插件还没回传第一条进度。没有它的话，从点击到首帧进度之间界面毫无反应。 */
+    pending: boolean;
     compatible: boolean | null;
     t: (key: string, options?: Record<string, unknown>) => string;
     onOpen: () => void;
     onInstall: (entry: ModCatalogEntry) => void;
-}> = ({ item, active, progress, compatible, t, onOpen, onInstall }) => {
-    const busy = progress !== null && progress.phase !== 'done';
-    const blocked = compatible === false;
+}> = ({ item, active, progress, pending, compatible, t, onOpen, onInstall }) => {
+    /* 忙碌态要看**两个**来源：`pending` 是「我刚点了安装」，`progress` 是「插件已经在报进度」。
+     *
+     * 只看 progress 是不够的 —— 插件那边有 200 ms 节流（`ModProgressThrottle`），再加上 IPC 往返，
+     * 从点击到第一条进度之间有一段完全空白的窗口，用户看到的是「点了没反应」，于是会再点一次。
+     * 那正是「下载动画响应不及时」的全部来源：不是下载慢，是这几十到几百毫秒里界面什么都没说。 */
+    const busy = pending || (progress !== null && progress.phase !== 'done');
+    /* 已知总量的百分比；`total <= 0` 表示分母未知（分块传输 / 解包），这时画不定长条。
+     * 与插件侧 `ModProgressThrottle` 的判据一致：它也用 `total > 0` 才算出百分比。 */
+    const rowPercent = progress !== null && progress.total > 0
+        ? Math.min(100, Math.max(0, Math.round((progress.received / progress.total) * 100)))
+        : null;
+    /* 版本不匹配只是**提示**：徽章留着告诉用户「它没跟上内嵌版本」，但安装按钮照旧给 ——
+     * 模组可能部分可用，能不能用该由用户自己试，不该由我们替他判死。 */
+    const outdated = compatible === false;
     return (
         <div
             role="button"
@@ -706,16 +721,23 @@ const ModRow: React.FC<{
                 ) : null}
                 <span className="flex min-w-0 items-center gap-1.5 pt-0.5">
                     {item.author ? <span className="truncate text-[11px] text-[color:var(--st-t3)]">{item.author}</span> : null}
-                    {blocked ? (
-                        <span data-spw-market-incompatible={item.id}>
+                    {outdated ? (
+                        <span data-spw-market-incompatible={item.id} title={t('options.modMarketIncompatibleHint')}>
                             <Mark tone="warn">{t('options.modMarketIncompatible')}</Mark>
                         </span>
                     ) : null}
                 </span>
-                {/* 进度条：上游是 3px 的 track + accent 填充；未知总量时整条脉动。 */}
+                {/* 进度条：上游是 3px 的 track + accent 填充；未知总量时整条脉动。
+                 * 已知百分比时画**真实宽度**而不是恒定 1/3 的脉动条 —— 后者在下载中途看起来
+                 * 和刚开始一模一样，用户会以为卡住了。 */}
                 {busy ? (
                     <span className="mt-1 block h-[3px] w-full overflow-hidden rounded-full bg-[var(--st-track)]">
-                        <span className="block h-full w-1/3 animate-pulse rounded-full bg-[var(--st-accent)]" />
+                        <span
+                            className={`block h-full rounded-full bg-[var(--st-accent)] transition-[width] duration-200 ${
+                                rowPercent === null ? 'w-1/3 animate-pulse' : ''
+                            }`}
+                            style={rowPercent === null ? undefined : { width: `${Math.max(4, rowPercent)}%` }}
+                        />
                     </span>
                 ) : null}
             </span>
@@ -725,8 +747,13 @@ const ModRow: React.FC<{
                         {item.installed.enabled ? t('options.modMarketInstalled') : t('options.modMarketDisabled')}
                     </span>
                 ) : busy ? (
-                    <Loader2 size={15} className="animate-spin text-[color:var(--st-t3)]" aria-hidden="true" />
-                ) : blocked ? null : item.market?.canInstall ? (
+                    /* 忙碌时给**文字**而不是只有一个转圈：`pending` 阶段还没有百分比，用「准备中」
+                     * 明确告诉用户「已经收到了你的点击」；有了百分比就换成数字。 */
+                    <span className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-md bg-[var(--st-fill)] px-2 text-[11px] text-[color:var(--st-t2)]">
+                        <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                        {rowPercent === null ? t('options.modMarketPreparing') : `${rowPercent}%`}
+                    </span>
+                ) : item.market?.canInstall ? (
                     <button
                         type="button"
                         data-spw-market-install={item.id}
@@ -789,8 +816,13 @@ const ModDetail: React.FC<{
         setTab(installed ? 'permissions' : 'readme');
     }, [item.id, installed?.id]);
 
-    const blocked = compatible === false;
+    /* 版本不匹配不挡安装（见 ModRow 同名注释）：这里只负责把「它没跟上」讲清楚。 */
+    const outdated = compatible === false;
     const busy = pending || (progress !== null && progress.phase !== 'done');
+    /* 详情页的百分比，判据与 `ModRow` 相同（`total > 0` 才算得出）。 */
+    const detailPercent = progress !== null && progress.total > 0
+        ? Math.min(100, Math.max(0, Math.round((progress.received / progress.total) * 100)))
+        : null;
     const repoUrl = market?.sourceUrl ?? null;
     const bugsUrl = market?.bugsUrl ?? null;
     const marketUrl = market?.marketUrl ?? modMarketEntryUrl(item.id);
@@ -847,14 +879,14 @@ const ModDetail: React.FC<{
                                 </Button>
                             </>
                         ) : busy ? (
-                            <span className="inline-flex h-8 items-center gap-1.5 text-[12px] text-[color:var(--st-t2)]">
+                            <span
+                                className="inline-flex h-8 items-center gap-1.5 text-[12px] text-[color:var(--st-t2)]"
+                                data-spw-market-detail-progress="true"
+                            >
                                 <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-                                {t('options.modMarketInstalling')}
-                            </span>
-                        ) : blocked ? (
-                            <span className="inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--st-fill)] px-3 text-[13px] text-[color:var(--st-warn)]">
-                                <AlertTriangle size={13} aria-hidden="true" />
-                                {t('options.modMarketIncompatible')}
+                                {detailPercent === null
+                                    ? t('options.modMarketPreparing')
+                                    : t('options.modMarketInstallingPercent', { percent: detailPercent })}
                             </span>
                         ) : market?.canInstall ? (
                             <Button variant="primary" icon={Download} onClick={() => market && onInstall(market)}>
@@ -869,9 +901,21 @@ const ModDetail: React.FC<{
                                 {t('options.modMarketUnverifiableShort')}
                             </span>
                         )}
-                        {blocked && market?.foliaRange ? (
-                            <span className="text-[11px] text-[color:var(--st-t3)]">
-                                {t('options.modMarketRequires', { range: market.foliaRange })}
+                        {/* 版本不匹配时的警示行：在**安装按钮旁边**（不是替代它）说明它没跟上内嵌版本，
+                         * 并明说是「可能部分可用」而不是「用不了」—— 这句措辞就是这条提示的全部意义。
+                         * 标签本身一定要出现（不能只在有区间时换成「需要 Folia …」），否则详情页就成了
+                         * 一个没有结论的警告。 */}
+                        {outdated ? (
+                            <span
+                                className="inline-flex items-center gap-1 text-[11px] text-[color:var(--st-warn)]"
+                                data-spw-market-outdated-note="true"
+                                title={t('options.modMarketIncompatibleHint')}
+                            >
+                                <AlertTriangle size={11} aria-hidden="true" />
+                                {t('options.modMarketIncompatible')}
+                                {market?.foliaRange ? (
+                                    <span className="opacity-80">（{t('options.modMarketRequires', { range: market.foliaRange })}）</span>
+                                ) : null}
                             </span>
                         ) : null}
                     </div>
