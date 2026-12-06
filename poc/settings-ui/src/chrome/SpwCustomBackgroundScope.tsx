@@ -20,14 +20,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Row, Segmented } from '@/components/modal/settings/kit';
-import { useSettingsStore } from '~/model/settings';
+import { useSettingsStore, type StyleMode } from '~/model/settings';
 import { getStyleEntry } from '~/model/styles';
 import { readActiveScope, subscribeActiveScope, writeActiveScope, type BackgroundScope } from '~/model/customBackground';
 
 const SpwCustomBackgroundScope: React.FC = () => {
     const { t } = useTranslation();
     const [scope, setScope] = useState<BackgroundScope>(() => readActiveScope());
-    const styleId = useSettingsStore(state => state.visualizerMode);
+    /* 背景图的「单样式」档按样式 id 存；模组样式没有这个档（key 不会命中），
+     * 所以这里按内置样式类型传 —— 行为与「没有单样式图」一致，是安全的回落。 */
+    const styleId = useSettingsStore(state => state.visualizerMode) as StyleMode;
 
     useEffect(() => subscribeActiveScope(setScope), []);
 

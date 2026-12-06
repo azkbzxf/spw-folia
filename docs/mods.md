@@ -17,7 +17,8 @@ Folia 本身有一套模组系统（Folium）：模组是一段纯 ESM 的 `clie
 | `visualizers`（歌词动画样式） | ✅ 支持 | 装完即出现在货架；可选中、可预览 |
 | `progressButtons`（进度条按钮） | ✅ 支持 | `progress.leading` / `progress.trailing` 两个位置，挂到本插件的播放条上 |
 | `progressLayers`（进度条图层） | ⚠️ 部分 | 只保留注册与清理，图层本身不绘制 |
-| `settingsSections`（模组自己的设置卡片） | ❌ 不支持 | 设置窗里没有模组设置面板 |
+| `settingsSections`（模组自己的整页设置卡片） | ❌ 不支持 | 设置窗里没有模组自己的整页卡片 |
+| 歌词样式的 `settings`（`registries.visualizers`） | ✅ 支持 | 设置岛按 schema 自绘控件；值直接读写上游参数 store，改动立刻生效并持久化 |
 | `backgrounds`（背景类型） | ❌ 不支持 | 背景由本插件自己管理 |
 | `stageLayers` / `homeTabs` / `playerPanelTabs` / `commands` / `styles` | ❌ 不支持 | 这些属于 Folia 桌面主窗口的界面 |
 | Node 入口（`main`） | ❌ 不支持 | 插件里没有 Node 运行时；只有 `client` 入口会被执行 |

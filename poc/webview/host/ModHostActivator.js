@@ -400,7 +400,7 @@
           var def = stored.def && typeof stored.def === 'object' ? stored.def : stored;
           var vizId = entry.name || (typeof def.id === 'string' ? def.id : null);
           if (!vizId) continue;
-          out.push({
+          var visible = {
             mode: mode,
             modId: mod.id,
             vizId: vizId,
@@ -408,8 +408,57 @@
             label: pickLabel(def.label, vizId),
             order: typeof def.order === 'number' && isFinite(def.order) ? def.order : 500,
             // The island needs this to decide whether the host draws background/subtitles itself.
-            hostBackground: stored.hostBackground !== false
-          });
+            hostBackground: stored.hostBackground !== false,
+            /*
+             * 设置 schema（`FoliumSetting[]`：key / type / defaultValue / min / max / step /
+             * label / description / group）。
+             *
+             * **为什么必须在这里发布**：`renderSettingsPanel` 是上游的 React 组件函数，属于
+             * 播放页的 bundle；设置岛是另一个 bundle（同一份 document、模块实例不共享），
+             * 把播放页的组件拿到岛上渲染会撞上「一个树里两份 React」。所以岛只能拿**数据**
+             * 自己画控件；少了这份 schema，每个模组都显示「这个样式没有参数」。
+             *
+             * 只放纯数据字段，**不放** `defaultValue` 之外可能不可序列化的东西（如函数、Symbol）。
+             * 上游的 schema 本来就是 JSON 友好的（`sanitizeFoliumParams` 已经过一遍），
+             * 但外部模组不可信，所以这里逐项挑字段而不是整个透传。
+             */
+            settings: Array.isArray(stored.settings) ? stored.settings.map(function (p) {
+              if (!p || typeof p !== 'object') return null;
+              var out = {
+                key: p.key,
+                type: p.type,
+                defaultValue: p.defaultValue,
+                label: p.label,
+                description: p.description,
+                group: p.group
+              };
+              if (typeof p.min === 'number') out.min = p.min;
+              if (typeof p.max === 'number') out.max = p.max;
+              if (typeof p.step === 'number') out.step = p.step;
+              if (Array.isArray(p.options)) out.options = p.options;
+              return out;
+            }).filter(function (p) { return p && typeof p.key === 'string' && p.key; }) : [],
+            // 模组自己是否提供了自定义面板（只用于在界面上说明「这个模组有自定义面板，此处只列 schema」）。
+            hasCustomPanel: typeof def.settingsPanel === 'function'
+          };
+          /*
+           * 设置值的**读写句柄**：上游 `createFoliumParamAccess` 返回的同一个对象，模组的
+           * `ctx.getSettings()` 读的就是它。挂在条目上（不可枚举，避免被 structured clone /
+           * JSON 序列化带走），设置岛据此 get/set/onChange —— 改了立刻作用到渲染，持久化仍由
+           * 上游参数 store 写 localStorage。
+           *
+           * **为什么不用插件另存一份**：那会形成第二份值（页面改一份、插件存一份），渲染读的却是
+           * 上游 store，结果就是「设置能改、画面不变」。这里直连，没有第三份数据。
+           */
+          try {
+            Object.defineProperty(visible, 'settingsAccess', {
+              value: stored.settingsAccess || null,
+              enumerable: false,
+              configurable: true,
+              writable: false
+            });
+          } catch (e) { /* 发布不出句柄只影响设置面板，不能拖垮整个条目 */ }
+          out.push(visible);
         }
         return out;
       }).catch(function (e) {

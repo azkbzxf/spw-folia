@@ -57,6 +57,53 @@ export interface ModStyleEntry {
     previewUrl: string | null;
     /** 用来给格子加 tooltip / 诊断。 */
     modVersion: string | null;
+    /**
+     * 宿主是否自己画背景层。**这是模组样式的透明兼容判据**（见 `transparencyCompat`）。
+     *
+     * `true` = 只画歌词图层，背景由宿主渲染 ⇒ 关掉 `background.transparent` 就能透出桌面，
+     * 与内置 `native` 同构；`false` = 自己画满整个视口 ⇒ 色键下整帧混成品红，与 `machi` /
+     * `nebbia` / `metaphor` 同构。
+     */
+    hostBackground: boolean;
+    /**
+     * 模组声明的设置 schema（`FoliumSetting[]` 的纯数据投影，由 `ModHostActivator` 发布）。
+     *
+     * **为什么是数据而不是面板组件**：`renderSettingsPanel` 是播放页 bundle 里的 React 组件，
+     * 设置岛是另一个 bundle（同一份 document，模块实例/React 副本不共享），跨不过来。
+     * 所以岛只能按这份 schema 自己画控件 —— 少了它，每个模组都显示「这个样式没有参数」。
+     */
+    settings: ModSettingSpec[];
+    /**
+     * 设置值的**读写句柄**：播放页上游 `createFoliumParamAccess` 返回的那个对象，模组的
+     * `ctx.getSettings()` 读的就是它。由 `ModHostActivator` 以不可枚举属性的形式挂在条目上。
+     *
+     * `null` = 这个样式没有 schema / activator 还没发布。岛上据此显示「参数通道还没就绪」。
+     */
+    settingsAccess: ModSettingAccess | null;
+    /** 模组是否另有自定义面板（岛里只据此加一句说明，不尝试渲染那个面板）。 */
+    hasCustomPanel: boolean;
+}
+
+/** 上游 `FoliumSettingAccess` 里设置岛用到的部分（结构与 `createFoliumParamAccess` 一致）。 */
+export interface ModSettingAccess {
+    get: () => Record<string, unknown>;
+    set: (patch: Record<string, unknown>) => void;
+    reset?: () => void;
+    onChange: (listener: () => void) => () => void;
+}
+
+/** 一个模组设置项：`ModHostActivator` 挑出来的 JSON 友好子集。 */
+export interface ModSettingSpec {
+    key: string;
+    type: string;
+    defaultValue?: unknown;
+    label?: unknown;
+    description?: unknown;
+    group?: unknown;
+    min?: number;
+    max?: number;
+    step?: number;
+    options?: unknown;
 }
 
 /** 是不是模组样式。**永远**用这个判断，不要各处写 `startsWith('mod:')`。 */
@@ -92,6 +139,26 @@ interface RawVisualizerEntry {
     modId?: unknown;
     preview?: unknown;
     previewUrl?: unknown;
+    /**
+     * 宿主是否自己画背景层（`hostLayers.background` 的投影）。
+     *
+     * Shim 一直在发布它（`ModHostActivator.collectVisualizers`：
+     * `hostBackground: stored.hostBackground !== false`，注释就写着「the island needs this to
+     * decide whether the host draws background/subtitles itself」），但设置岛此前**从未读取**，
+     * 于是模组样式的透明兼容判断拿不到任何信息、一律按 `native` 处理 —— 这就是
+     * 「Folia 8.0+ 的模组在透明窗口下不适配」的根因。
+     *
+     * 语义：`true`/缺省 = 该样式只画歌词图层，背景由宿主渲染（关掉 `background.transparent`
+     * 就能透出桌面，与内置的 `native` 同构）；`false` = 该样式自己画满整个视口（three.js 场景、
+     * WebGL 雾窗那类），色键下整帧都会被混成品红 —— 与 `machi`/`nebbia`/`metaphor` 同构。
+     */
+    hostBackground?: unknown;
+    /** 模组声明的设置 schema（`ModHostActivator` 发布的纯数据投影）。 */
+    settings?: unknown;
+    /** 设置值读写句柄（不可枚举属性；只在运行时存在，不参与序列化）。 */
+    settingsAccess?: unknown;
+    /** 模组是否另有自定义面板（函数跨不过 bundle 边界，这里只带一个布尔）。 */
+    hasCustomPanel?: unknown;
 }
 
 /** Shim 报来的模组清单条目：只要 id/version/previewEntry 三个字段有用。 */
@@ -161,7 +228,34 @@ const normalizeOne = (raw: RawVisualizerEntry, owner: RawModEntry | null): ModSt
         label,
         previewUrl,
         modVersion: str(owner?.version) || null,
+        /* 缺省（undefined / 非布尔）= 宿主画背景，与内置 `native` 同构。
+         *
+         * 判据是 `!== false` 而不是 `=== true`，与 Shim 发布时**逐字一致**
+         * （`hostBackground: stored.hostBackground !== false`）：两边都按「只有显式 false 才算
+         * 自己画满视口」解释，否则一个漏写字段的老模组会在两处得到相反结论。 */
+        hostBackground: raw.hostBackground !== false,
+        /* 模组声明的设置项（纯数据）。Shim 没发布时是空数组 —— 界面据此显示
+         * 「这个样式没有参数」，而不是崩掉或显示别人的设置。 */
+        settings: Array.isArray(raw.settings)
+            ? raw.settings
+                .filter((item): item is ModSettingSpec =>
+                    !!item && typeof item === 'object'
+                    && typeof (item as { key?: unknown }).key === 'string'
+                    && ((item as { key: string }).key as string) !== '')
+                .map(item => item as ModSettingSpec)
+            : [],
+        hasCustomPanel: raw.hasCustomPanel === true,
+        settingsAccess: isModSettingAccess(raw.settingsAccess) ? raw.settingsAccess : null,
     };
+};
+
+/** 形状校验：外部模组不可信，句柄必须真的能 get/set/onChange 才拿来用。 */
+const isModSettingAccess = (value: unknown): value is ModSettingAccess => {
+    if (!value || typeof value !== 'object') return false;
+    const access = value as Partial<ModSettingAccess>;
+    return typeof access.get === 'function'
+        && typeof access.set === 'function'
+        && typeof access.onChange === 'function';
 };
 
 /**

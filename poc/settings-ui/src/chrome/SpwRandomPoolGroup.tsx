@@ -35,12 +35,8 @@ import { BUILTIN_VISUALIZER_MODES } from '@/types/visualizerModes';
 import type { VisualizerMode } from '@/types';
 import { setStatusMessage } from '@/stores/useStatusMessageStore';
 import { useInjectedMods, useModStyles } from '~/model/useInjectedMods';
-import {
-    effectiveVisualizerMode,
-    pickRandomMode,
-    useSettingsStore,
-    type StyleMode,
-} from '~/model/settings';
+import { isModStyleMode } from '~/model/modStyles';
+import { ALL_UNCHECKED_MARKER, pickRandomMode, useSettingsStore, type StyleMode } from '~/model/settings';
 
 /** 组定义与上游同名（`random-visualizer-modes`），这样它接替上游那一组时 id 不变。 */
 const GROUP: SettingsGroupDef = { id: 'random-visualizer-modes', titleKey: 'options.randomPool' };
@@ -56,14 +52,10 @@ const SpwRandomPoolGroup: React.FC = () => {
 
     const modes = useSettingsStore(state => state.randomVisualizerModes);
     const setModes = useSettingsStore(state => state.handleSetRandomVisualizerModes);
-    const mode = useSettingsStore(state => state.visualizerMode);
-    const modMode = useSettingsStore(state => state.modVisualizerMode);
+    /* 当前这首歌画的是哪一样式：就是 store 的 `visualizerMode`（内置 id 或 `mod:` 串）。
+     * 它同时是发布出去的 `styleId`，所以这一行永远与画面同步。 */
+    const current = useSettingsStore(state => state.visualizerMode);
     const setMode = useSettingsStore(state => state.handleSetVisualizerMode);
-    const setModMode = useSettingsStore(state => state.setModVisualizerMode);
-
-    /* 当前这首歌画的是哪一样式：内置取 `visualizerMode`，模组取 `modVisualizerMode`。
-     * 与发布出去的那一份同源（`effectiveVisualizerMode`），否则「当前样式」那行会与实际画面不同步。 */
-    const current = effectiveVisualizerMode({ visualizerMode: mode, modVisualizerMode: modMode });
 
     /* 已装且启用的模组样式（`useModStyles` 内部走 `normalizeModStyles`，已滤掉禁用的模组）。
      * 两段式调用是这个小 hook 的既有形状：`useInjectedMods` 给清单，`useModStyles` 从清单+注册表
@@ -84,9 +76,22 @@ const SpwRandomPoolGroup: React.FC = () => {
 
     const everyValue = useMemo(() => options.map(option => option.value), [options]);
     const allOn = everyValue.length > 0 && everyValue.every(value => modes.includes(value as StyleMode));
+    /* `normalizeRandomModes` 把「一项都没勾」归一化成「全部内置」（与上游语义一致），所以
+     * store 里的 `modes` 永远不会是空数组。全不选写的是哨兵值 `ALL_UNCHECKED_MARKER`（见
+     * `model/settings.ts`），按钮是否灰掉要按这个标记判，不能看 `modes.length`。 */
+    const noneOn = modes.includes(ALL_UNCHECKED_MARKER as StyleMode);
+    /** 显示「已选 x/N」时哨兵不算一项（存的是它，但界面上是 0 项被勾）。 */
+    const selectedCount = noneOn ? 0 : modes.length;
 
-    /** 池子里除当前样式外还有别的（才有得换）。 */
-    const canReroll = modes.some(entry => (entry as string) !== (current as string));
+    /** 池子里除当前样式外还有别的（才有得换）。
+     *  全不选后没有显式勾选项，自然也没有可换的（画面停在最后一次抽到的样式上）。 */
+    const canReroll = !noneOn && modes.some(entry => (entry as string) !== (current as string));
+
+    /* 「当前样式」这一行的名字：模组样式不能走上游 `getVisualizerModeLabel` —— 那个函数在这个
+     * bundle 的 registry 里查不到模组 entry，会回落到 classic 的名字（显示成「古典」）。 */
+    const currentLabel = isModStyleMode(current)
+        ? (modStyles.find(entry => entry.mode === current)?.label ?? current)
+        : getVisualizerModeLabel(current as VisualizerMode, t);
 
     return (
         <div data-spw-random-pool="true">
@@ -95,7 +100,7 @@ const SpwRandomPoolGroup: React.FC = () => {
                 action={(
                     <span className="flex items-center gap-1.5">
                         <span className="text-xs text-[color:var(--st-t3)]">
-                            {t('options.randomPoolCount', { selected: modes.length, total: everyValue.length })}
+                            {t('options.randomPoolCount', { selected: selectedCount, total: everyValue.length })}
                         </span>
                         <Button
                             variant="quiet"
@@ -107,12 +112,34 @@ const SpwRandomPoolGroup: React.FC = () => {
                         >
                             {t('options.randomVisualizerSelectAll')}
                         </Button>
+                        {/* 全不选 = **清空勾选，但留在随机池界面**。
+                         *
+                         * 不关随机开关：开关一关，上游 `VisPlaygroundSettingsPanel` 就把随机池
+                         * 换成普通样式货架（`activeSection === 'visualizer' && randomEnabled`），
+                         * 用户正在看的池子会「跳到别的样式」。全不选只清池子，画面停在最后一次
+                         * 抽到的样式上，仍可继续在池里勾选 / 换一个。
+                         *
+                         * `normalizeRandomModes` 把空池当成「全部内置」（与上游一致），所以这里
+                         * 写的是哨兵 `ALL_UNCHECKED_MARKER`，归一化会原样保留它、不展开成全量；
+                         * `PictureChecks` 的 `value` 不认识这个值，于是所有格子都不亮。
+                         * 想重新抽样式时勾几项即可；勾满则回到全选。
+                         *
+                         * `least={1}` 会拦住「把最后一项点掉」的操作（逐项取消到 0 时给提示），
+                         * 但这个按钮是**显式**要清空，所以直接写状态、绕过 PictureChecks 的守卫。 */}
+                        <Button
+                            variant="quiet"
+                            data-spw-random-select-none="true"
+                            disabled={noneOn}
+                            onClick={() => setModes([ALL_UNCHECKED_MARKER as StyleMode])}
+                        >
+                            {t('options.randomVisualizerSelectNone')}
+                        </Button>
                     </span>
                 )}
                 foot={t('options.randomPoolDesc')}
             >
                 <Row label={t('options.randomVisualizerCurrentStyle')}>
-                    <Value>{getVisualizerModeLabel(current as VisualizerMode, t)}</Value>
+                    <Value>{currentLabel}</Value>
                 </Row>
                 <div ref={gridRef} className="pb-3 pt-1">
                     <PictureChecks<PoolValue>
@@ -137,8 +164,8 @@ const SpwRandomPoolGroup: React.FC = () => {
                             onClick={() => {
                                 const next = pickRandomMode(modes, current as StyleMode);
                                 if ((next as string) === (current as string)) return;
-                                if (next.startsWith('mod:')) setModMode(next as never);
-                                else setMode(next, { notify: false, preserveRandom: true });
+                                /* 内置与模组同一条路：`visualizerMode` 收得下两种值。 */
+                                setMode(next, { notify: false, preserveRandom: true });
                             }}
                         >
                             {t('options.randomVisualizerReroll')}

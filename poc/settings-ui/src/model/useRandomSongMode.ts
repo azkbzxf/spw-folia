@@ -47,8 +47,8 @@ export const useRandomSongMode = (): void => {
             if (!state.randomVisualizerModePerSong) return;
             const pool = normalizeRandomModes(state.randomVisualizerModes);
             const current = state.visualizerMode;
-            if (!pool.includes(current)) return;
-            const next = pickRandomMode(pool, current);
+            if (!pool.includes(current as never)) return;
+            const next = pickRandomMode(pool, current as never);
             if (next !== current) state.setVisualizerMode(next, { preserveRandom: true });
         };
 

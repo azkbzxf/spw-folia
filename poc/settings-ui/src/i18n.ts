@@ -27,6 +27,11 @@ const LOCAL_KEYS = {
         fontImportFailed: '字体导入失败',
         fontRemove: '移除',
         chooseSystemFontEmpty: '这台电脑上没有可用的系统字体列表',
+        /** 预览窗右上角那颗播放/暂停键。**它驱动的是播放器本身**（`control` 的 `toggle`），
+         *  不再只是冻结预览动画，所以文案必须说「播放器」而不是「预览」—— 否则用户会以为点它
+         *  只影响这块小窗。上游没有任何同名 key（这两个曾被引用但从未定义，会渲染成原始 key）。 */
+        pausePreview: '暂停播放',
+        resumePreview: '继续播放',
         /** v0.4.0: top-left close button on the player chrome (mirror of the top-right gear). */
         closePlayer: '退出 Folia',
         /** v0.4.17 (issue #18 item 2): 「显示播放条」 moved off SPW's 配置 page into the player page's
@@ -100,6 +105,32 @@ const LOCAL_KEYS = {
         localThemeNoColors: '这张图取不出颜色（可能是全透明或尺寸过小），主题保持原样。',
         localThemeFailed: '读取图片失败',
         modMarketBetaBadge: 'Beta',
+        /** 随机池的「全不选」：只清空勾选，留在随机池界面（不关随机开关，见组件注释）。 */
+        randomVisualizerSelectNone: '全不选',
+        /* 免责声明（标题栏那条）。它必须同时说清三件事，否则用户还是会去问错人：
+         *  ① 模组由第三方作者制作，市场也是独立站点，与本插件无关；
+         *  ② 因此别拿模组的问题去找模组作者或本插件作者；
+         *  ③ 有问题去哪里（本项目的 issue / PR）。
+         * 措辞刻意用「本插件」而不是「我们」：用户分不清「作者」和「插件」。 */
+        modMarketDisclaimer: '模组由第三方作者制作，模组市场是独立站点，均与本插件无关。模组本身的问题请勿打扰模组作者或本插件作者，请到本项目提交 Issue 或 PR。',
+        modMarketDisclaimerShort: '模组与市场均与本插件无关',
+        modMarketOpenIssue: '提交 Issue / PR',
+        modMarketSort: '排序',
+        modMarketSortRecommended: '推荐',
+        modMarketSortUpdated: '最近更新',
+        modMarketSortName: '名称',
+        modMarketSelect: '多选',
+        modMarketSelectExit: '退出多选',
+        modMarketSelectAll: '全选',
+        modMarketSelectNone: '清空',
+        modMarketSelectedCount: '已选 {{count}} 项',
+        modMarketBatchInstall: '批量安装 {{count}} 项',
+        modMarketBatchUninstall: '批量卸载 {{count}} 项',
+        modMarketBatchConfirmUninstall: '确定要卸载选中的 {{count}} 个模组吗？它们的文件会从本机删除。',
+        modMarketBatchInstalling: '正在安装 {{done}}/{{total}}…',
+        modMarketBatchUninstalling: '正在卸载 {{done}}/{{total}}…',
+        modMarketBatchNothingInstallable: '选中的模组里没有可安装项（可能都已安装或缺少校验值）。',
+        modMarketBatchNothingUninstallable: '选中的模组里没有可卸载项（只有已安装的才能卸载）。',
         modMarketScopeNotice: '只显示歌词动画类模组（上游分类「歌词动画」）。其它类目——背景、界面、播放与队列、音效、音源等——本插件暂不适配，故不在此列出。',
         modMarketCategorySuffix: '只显示歌词动画类模组',
         modMarketIncompatible: '模组未跟进新版本',
@@ -180,6 +211,9 @@ const LOCAL_KEYS_EN = {
     options: {
         showPlaybackBar: 'Show playback bar',
         playerPageSettings: 'Player page settings',
+        /** The preview's play/pause key drives the *player*, not just this preview window. */
+        pausePreview: 'Pause playback',
+        resumePreview: 'Resume playback',
         renderGroup: 'Global rendering',
         fontColor: 'Text colour',
         fontColorHint: 'Light text, for dark artwork',
@@ -231,6 +265,27 @@ const LOCAL_KEYS_EN = {
         localThemeNoColors: 'No colours could be read from that image (fully transparent, or too small). The theme is unchanged.',
         localThemeFailed: 'Could not read the image',
         modMarketBetaBadge: 'Beta',
+        modMarketDisclaimer: 'Mods are made by third-party authors, and the mod market is an independent site — neither is affiliated with this plugin. Please do not bother mod authors or this plugin\'s author with problems in a mod itself; open an Issue or PR on this project instead.',
+        modMarketDisclaimerShort: 'Mods and the market are not part of this plugin',
+        /** Clears the pool AND switches per-song random off (an empty pool reads as "all builtin"). */
+        randomVisualizerSelectNone: 'Select none',
+        modMarketOpenIssue: 'Open an Issue / PR',
+        modMarketSort: 'Sort',
+        modMarketSortRecommended: 'Recommended',
+        modMarketSortUpdated: 'Recently updated',
+        modMarketSortName: 'Name',
+        modMarketSelect: 'Select',
+        modMarketSelectExit: 'Exit selection',
+        modMarketSelectAll: 'Select all',
+        modMarketSelectNone: 'Clear',
+        modMarketSelectedCount: '{{count}} selected',
+        modMarketBatchInstall: 'Install {{count}} selected',
+        modMarketBatchUninstall: 'Uninstall {{count}} selected',
+        modMarketBatchConfirmUninstall: 'Uninstall the {{count}} selected mods? Their files will be deleted from this computer.',
+        modMarketBatchInstalling: 'Installing {{done}}/{{total}}…',
+        modMarketBatchUninstalling: 'Uninstalling {{done}}/{{total}}…',
+        modMarketBatchNothingInstallable: 'None of the selected mods can be installed (already installed, or missing a checksum).',
+        modMarketBatchNothingUninstallable: 'None of the selected mods can be uninstalled (only installed ones can).',
         modMarketScopeNotice: 'Showing lyric-visualizer mods only (the upstream 歌词动画 category). Other categories — backgrounds, interface, playback, audio, music sources — are not supported by this plugin yet, so they are not listed here.',
         modMarketCategorySuffix: 'lyric visualizers only',
         modMarketIncompatible: 'Mod has not caught up with the newer version',

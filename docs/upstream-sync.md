@@ -1,11 +1,36 @@
 # 上游 Folia 同步
 
 本仓库内嵌的是上游 [`chthollyphile/folia-major`](https://github.com/chthollyphile/folia-major)
-的生产 OBS 产物，当前对齐 **0.8.2**（见 `work/folia/folia-major-main/package.json`，
-tag `v0.8.2`，commit `2ac1f62`），**18 种歌词样式**。插件版本 **v0.6.0**，支持 SPW **≥ 1.19.0**。
+的生产 OBS 产物，当前对齐 **0.8.2 + 1 个跟进补丁**（见 `work/folia/folia-major-main/package.json`，
+tag `v0.8.2`，基线 commit `2ac1f62`，**再叠一个上游 main 上的歌词修复 `6b198e7`**），
+**18 种歌词样式**。插件版本 **v0.6.1**，支持 SPW **≥ 1.19.0**。
 
 上一棵树（0.7.25）留在 `work/folia/folia-major-0725` 作对照，只读。要回答「这次上游到底改了什么」，
 直接 `diff -rq` 两棵树，别凭印象。
+
+> **2026-12-06 的跟进核对（v0.8.2 之后没有新 tag，但 main 上有 5 个提交）**
+>
+> `git fetch` 后 `git log HEAD..FETCH_HEAD` 的结果与处理：
+>
+> | commit | 内容 | 处理 |
+> |---|---|---|
+> | `6b198e7` | **fix(lyrics)**：分词边界切开计时词时只合并冲突区段，不再整行退回逐词单位（#1367） | **已跟进** |
+> | `6e18304` | feat(lattice)：切歌自动聚焦开关（墙面工具 + 设置页） | 跳过（lattice 墙面工具，本插件不注入那一页） |
+> | `ceca875` | refactor(lattice)：复用文案 | 跳过（同上） |
+> | `d88a6f0` / `a82d000` | 上面两个的 merge commit | — |
+>
+> **为什么 `6b198e7` 必须跟**：它改的是 `src/utils/lyrics/cjkSemanticLayout.ts` 的
+> `mapSegmentsToWords` —— 那个函数被 `Visualizer.tsx`（**所有**样式的主渲染器）和
+> `partitaLayout.ts`（帕蒂塔）引用，影响**全部中文歌词的断句**。旧逻辑是「任一分词边界切开了
+> 计时词 → 整行退回逐词单位」，表现为中文歌词被拆成一字一格；新逻辑只合并冲突的那一段。
+>
+> 上游自己的两个单测文件（`cjkSemanticLayout.test.ts` / `wordSegmentation.test.ts`）一并跟进，
+> `npx vitest run` 42 个用例全过。
+>
+> 产物侧的变化可以验：`bootstrap-CbeVQvTF.js` → `bootstrap-BrnE5S_a.js`（**哈希变、大小不变**，
+> 2646036 B —— 逻辑改动不改变字节数的情形），CSS 哈希不变。样式清单仍 18 个
+> （`check-style-sync.mjs --check` 通过）。
+
 
 > **0.8.2 这一步的实测结论（省下一次全量比对）**：`v0.7.29 → v0.8.2` 的
 > `BUILTIN_VISUALIZER_MODES` **完全相同**（18 个，逐字一致，没有新增/删除/改名/order 挪动）。

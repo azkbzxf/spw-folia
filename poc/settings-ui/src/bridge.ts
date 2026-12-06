@@ -463,7 +463,11 @@ export const FEEDBACK_ISSUE_URL = 'https://github.com/azkbzxf/spw-folia/issues/n
  * ------------------------------------------------------------------------------------------- */
 
 /** 模组动作的四个动作（宿主白名单逐字相同；白名单外的 action 会被丢弃 + warn）。 */
-export type ModActionKind = 'install' | 'uninstall' | 'setEnabled' | 'openFolder';
+export type ModActionKind = 'install' | 'uninstall' | 'setEnabled' | 'openFolder'
+    /* 模组自己的设置项：`{ action:'setModSetting', modId, key, value }`。
+     * `value` 是标量，或 `null`（清掉该键、回到模组默认值）。持久化在插件侧
+     * （`FoliaModStore.setSetting`），页面只发请求 —— 与其余四个动作同一条纪律。 */
+    | 'setModSetting';
 
 /** `install` 需要的下载描述（catalog 的 `download` 对象，字段名逐个对应）。 */
 export interface ModActionDownload {

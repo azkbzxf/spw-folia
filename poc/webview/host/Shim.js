@@ -304,6 +304,70 @@
   }
 
   /**
+   * 把模组样式的渲染限制在它自己的层叠上下文里。
+   *
+   * ## 为什么需要这一条（issue: 「room 模组关闭预览后会遮住设置按钮」）
+   *
+   * 上游 `VisualizerShell` 的根节点是 `relative` + `overflow-hidden`，但**没有 z-index**，
+   * 所以它不创建层叠上下文。它内部依次是：播放页的界面控件（返回键 `z-30`、齿轮等）与
+   * 模组挂载容器 `[data-folium-kind="visualizer"]`（`absolute inset-0`，同样没有 z-index）。
+   * 两者是**兄弟**，于是模组内部任何带 z-index 的元素都会与 `z-30` 的按钮直接竞争。
+   *
+   * 实测：`room` 模组的歌词元素写死 `z-index: 4000`（`client.mjs` 里
+   * `4000 - depth*40`，另一处 `600 - index`）。4000 > 30，于是模组盖住了返回/设置按钮 ——
+   * 按钮还在 DOM 里、也还在画，但**一个像素都点不到**，症状与 `docs/lessons.md` §4.1 记录的
+   * 「岛的 z-index 高于上游浮层」完全同构。
+   *
+   * ## 为什么修在这里而不是改模组
+   *
+   * 1. `work/folia/**` 是只读上游产物（`docs/lessons.md` §1.9），改不了；
+   * 2. 就算能改，**这是我们该保证的事**：模组作者按常规给元素写 z-index 是合理的，
+   *    宿主有责任不让它溢出到自己的界面控件上。让每个模组作者都知道「不要超过 30」不现实，
+   *    而 `isolation: isolate` 是一次性的、对所有模组都生效的隔离。
+   *
+   * ## 为什么是 isolation 而不是给按钮加更高的 z-index
+   *
+   * 抬按钮的 z-index 是**比大小**，模组下次写 999999 就又输了 —— 那正是 `docs/lessons.md`
+   * §4.1 里「不要保险起见调大」的教训。`isolation: isolate` 让容器自己成为层叠上下文的根，
+   * 模组内部无论多大的 z-index 都**只在容器内部**比较，永远出不来。
+   *
+   * ## 只写 isolation，**绝不**加 position / z-index（踩过的坑）
+   *
+   * 第一版写的是 `isolation + position:relative + z-index:0`，理由是「老 WebView2 不认 isolation
+   * 时用 relative 兜底」。后果是**播放页什么都不显示**：容器由上游的 `absolute inset-0`
+   * （Tailwind，`position:absolute`）被我这条 `position:relative` 覆盖成了普通流元素，
+   * 于是它不再铺满、高度塌成 0，模组渲染进一个零高盒子里。
+   *
+   * 教训有两条：
+   *  1. 这条规则**只能碰层叠**，不能碰布局属性 —— `position` 是布局属性，改它会连带毁掉
+   *     上游用 utility class 定好的几何；
+   *  2. `isolation` 单独就足以建立层叠上下文（它不需要 position，也不受 z-index 影响）。
+   *     「兜底」的代价是制造一个比原 bug 更严重的回归，不划算。
+   *
+   * 真遇到不认 `isolation` 的宿主，正确做法是**先确认**（`CSS.supports('isolation','isolate')`）
+   * 再决定，而不是无条件叠加属性。
+   */
+  var FOLIUM_STACK_STYLE_ID = 'spw-folia-mod-stack-isolation';
+  var FOLIUM_STACK_CSS =
+    '[data-folium-kind="visualizer"]{' +
+    'isolation:isolate;' +
+    '}';
+
+  function injectModStackIsolation() {
+    if (document.getElementById(FOLIUM_STACK_STYLE_ID)) return true;
+    var style = document.createElement('style');
+    style.id = FOLIUM_STACK_STYLE_ID;
+    style.textContent = FOLIUM_STACK_CSS;
+    /* `document.head` 在 document-created 阶段常常还不存在，而 `documentElement` 已经有 ——
+     * 实测：挂到 head 上会在元素还没进树时静默丢样式（`getElementById` 事后查不到）。
+     * 两个都没有就返回 false，让调用方稍后重试。 */
+    var host = document.head || document.documentElement;
+    if (!host) return false;
+    host.appendChild(style);
+    return document.getElementById(FOLIUM_STACK_STYLE_ID) !== null;
+  }
+
+  /**
    * 在解析期把遮罩装上去，越早越好：等到 DOMContentLoaded 才出现的话首帧已经是页面本体了。
    * document-created 阶段通常 documentElement 已经有、body 还没 —— #spw-folia-splash 是
    * position:fixed，挂在 documentElement 上照样铺满视口，所以两个都可以。
@@ -391,6 +455,40 @@
   }
   window.__spwSplashInfo = splashInfo;
   bootSplash();
+  /* 无条件执行（不挂在 splash 上）：模组样式的层叠隔离与遮罩无关，播放页一加载就该在位。
+   *
+   * 失败**必须可见**：`catch` 只吞异常不写日志的话，规则没装上时从外面完全看不出来
+   * （实测踩过：`try/catch` 静默失败，页面里查不到那个 <style>，只能靠猜）。所以这里把结果
+   * 挂到 window 上，探针/宿主都能读到。
+   *
+   * **必须重试**：本脚本在 `AddScriptToExecuteOnDocumentCreated` 阶段运行，那时
+   * `document.head` 常常还没被解析出来（实测：一次性注入报 `missing-after-inject`）。
+   * 重试上限 200 次 × 2ms ≈ 400ms，与 splash 的 bootstrap 同量级；`DOMContentLoaded`
+   * 再补一次，覆盖极端慢的机器。 */
+  function installModStackIsolation() {
+    if (injectModStackIsolation()) {
+      window.__spwFoliaModStack = 'ok';
+      return true;
+    }
+    return false;
+  }
+  try {
+    if (!installModStackIsolation()) {
+      var stackTries = 0;
+      var stackRetry = window.setInterval(function () {
+        stackTries += 1;
+        if (installModStackIsolation() || stackTries >= 200) {
+          window.clearInterval(stackRetry);
+          if (stackTries >= 200) window.__spwFoliaModStack = 'gave-up';
+        }
+      }, 2);
+      document.addEventListener('DOMContentLoaded', function () {
+        if (installModStackIsolation()) window.clearInterval(stackRetry);
+      });
+    }
+  } catch (e) {
+    window.__spwFoliaModStack = 'error: ' + (e && e.message ? e.message : String(e));
+  }
 
   // Surface page errors / console errors to the host so integration failures are diagnosable.
   // Settings-overlay ownership (docs/protocol.md §7.5): the injected settings UI owns the panel and

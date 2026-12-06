@@ -144,7 +144,7 @@ pnpm build           # = vite build，产物在 dist/
 ```jsonc
 {
   "version": 1,
-  "styleId": "sonnet",                 // visualizerMode；17 个之一
+  "styleId": "sonnet",                 // 正在画的样式：17 个内置 id 之一，或 mod:<modId>:<vizId>
   "smartBeat": {                       // 必须始终是对象；写成 true 会让面板崩（smartBeat.effects[...]）
     "enabled": true,
     "effects": {}                      // { "<effectId>": { "on": true, "strength": 1.0 } }
@@ -424,6 +424,38 @@ composition。Folia 0.7.25 给 `TemperaTuning` 新增 `depthOfField` / `depthPan
 该文件**刻意做成纯函数**（无 import、无副作用），好让 Node 侧工具与门禁直接加载它、驱动真实的
 合并逻辑（`verify-tuning-merge.mjs` 已删，纯函数这一约束仍然有效：它让合并逻辑可被任意脚本驱动）。
 
+### 4.3 歌词样式的选择与「记住上一次」
+
+**一个值，不是两个。** `useSettingsStore.visualizerMode` 就是「正在画的样式」，同时也是设置树里的
+`styleId`：它可以是 17 个内置 id 之一，也可以是 `mod:<modId>:<vizId>`。旧实现把它拆成
+`visualizerMode`（内置）+ `modVisualizerMode`（模组）两份、再由 `effectiveVisualizerMode()`
+合成，结果货架、发布器、设置面板、随机池、缺失提示五处各有一套「谁优先」的规则 ——
+漏一处就是「货架高亮房间、画面却是 still」。
+
+**首帧（`model/styleCache.ts`）。** 设置树是异步到达的（插件 → 宿主 → `PostToPage`），第一帧
+读不到它。所以 `visualizerMode` 的初始值来自 `localStorage['spw-folia.styleId.v1']`，那是
+**同一个值的同步镜像**（写入方只有 `installStyleMemory()` 的 store 订阅），不是第二份真相。
+旧版 `spw-folia.modStyle.v1` 键会在第一次读取时迁过来再删除。
+
+**远端不覆盖本地意图（`applySnapshot`）。** 设置树里回推的 `styleId` 只在「本页还没做过选择」时
+生效。插件的回推比用户操作慢（emit ≤10 Hz + 落盘防抖），无脑覆盖会让刚选好的样式半秒后自己跳回去。
+页面重新加载后这个锁归零，所以重启仍会恢复持久值。
+
+**失效收回（`reconcileVisualizerMode`）。** 模组清单/注册表每变一次就校验当前 `mod:` 选择；
+模组被卸载、禁用、或它的 `client.mjs` 没能注册 visualizer 时，收回内置回落目标并**写回**设置树。
+判据是「模组已装且启用」+「visualizer 全局里真的有这个 mode」两条，缺一不可。
+
+**发布时不发「还画不出来」的 mod 样式。** 播放页的 `VisualizerRenderer` 在 registry 里查不到
+`mod:` 时回落 classic，而 `ObsBrowserSourceApp` 按 config **签名**去重 —— 之后推一份内容相同的
+config 不会触发重新渲染。所以 `useConfigPublisher` 在模组尚未注册时先发**内置回落样式**，
+`modsReady` 后再发真正的 `mod:`：签名变了，播放页才会重画。少了任何一半，重启后记住的模组样式
+都会静默变回内置样式（真机用例 `verify-real-mods.mjs` 的 `START_MODE`）。
+
+**两个来源的可信度不同（`model/styleMemory.ts`）。** `mods` / `settings` **事件**是权威的（空数组
+表示用户把模组全卸了）；`window.__SPW_FOLIA_MODS__.mods` 这个全局是 Shim 激活流程的中间状态，
+真机实测 `modsReady` 触发的那一刻它仍是 `[]`。所以全局只用于「还没有任何事件时补一次」，
+且空的全局数组不算数 —— 否则每次开窗都会用 `[]` 把记忆判死。
+
 ## 5. 元数据（tuning）与样式面板
 
 - 样式面板拿到的 `settings` 是 Folia 的 `VisualizerTuningSettings` 袋
@@ -481,13 +513,14 @@ composition。Folia 0.7.25 给 `TemperaTuning` 新增 `depthOfField` / `depthPan
    （`.ttf/.otf/.woff/.woff2`，单个 ≤ 50 MB，存 IndexedDB 并用 `FontFace` 注册）或从插件下发的
    `systemFonts`（AWT 枚举，最多 400 个家族，不持久化）里选，不走 no-op 桩。仍然降级的是 tempera
    画布图片、monet 封面/肖像、cappella 自定义表情/头像 —— 按钮存在但为 no-op。
-4. **Folium mod 扩展卡片**不渲染；`背景类型 → 嵌入/空` 的动态图片列表为空。
-   上游 tuning 里那套 `modKeys` / `modPatch` 白名单（`folium.visualizer.setTuning` 的读写范围）
-   同样与本页无关：`folium` 桩是空 registry，**不要为了「跟上游」去补这些声明**。
-   **v0.5.2 起有一个例外**：模组的**歌词动画样式**会出现在货架上（`mod:<id>:<viz>`），但那是
-   走 `model/modStyles.ts` 的第二套并行清单 + 注入成员 `mods`，**不是**把模组注册表搬进了这个岛。
+4. **Folium mod 扩展卡片**：模组的**歌词动画样式**会出现在货架上（`mod:<id>:<viz>`），走
+   `model/modStyles.ts` 的第二套并行清单 + 注入成员 `mods`，**不是**把模组注册表搬进了这个岛。
    四个内置清单（`STYLE_ENTRIES` / `STYLE_MODE_SHELF_ORDER` / `StyleMode` / vite 的 `STYLE_MODES`）
    仍然一个字节都不许出现 `mod:`。见 [`docs/mod-system.md`](mod-system.md) §5.2。
+   **模组样式的设置面板**由本岛按 activator 发布的 schema **自绘**（`ModSettingsForm`），值/写入
+   走条目上挂的上游 `settingsAccess`（同一个参数 store），所以「改一下立刻作用到渲染」成立。
+   仍然不支持的是 `folium.settingsSections`（模组自己的整页设置卡片）与 `folium.storage`；
+   `背景类型 → 嵌入/空` 的动态图片列表为空。
 5. **背景缩略图**是 Folia 无图时的 glyph fallback。
 6. **纹理分辨率默认显示 1.50x**（Folia 默认 1.5）。
 7. **「动画与性能」页不注入**：全局 `lyricRenderQuality` 挡位因此没有控件，但字段必须留在 store 里

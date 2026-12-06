@@ -53,6 +53,7 @@ import {
     AlertTriangle,
     ArrowLeft,
     Bug,
+    Check,
     ChevronLeft,
     ChevronRight,
     Code2,
@@ -60,6 +61,7 @@ import {
     ExternalLink,
     FlaskConical,
     FolderOpen,
+    Info,
     Loader2,
     MoreHorizontal,
     RefreshCw,
@@ -70,7 +72,7 @@ import {
 } from 'lucide-react';
 import { Button, Tabs } from '@/components/modal/settings/kit';
 import { settingsTokens } from '@/components/modal/settings/kit/kitTheme';
-import { bridgeOn, modAction, newModActionId, openExternalUrl, openModsFolder, type ModProgressMessage } from '~/bridge';
+import { bridgeOn, FEEDBACK_ISSUE_URL, modAction, newModActionId, openExternalUrl, openModsFolder, type ModProgressMessage } from '~/bridge';
 import { useInjectedMods, type InjectedMod } from '~/model/useInjectedMods';
 import {
     embeddedFoliaVersion,
@@ -79,8 +81,10 @@ import {
     isSupportedCategory,
     loadEmbeddedFoliaVersion,
     modMarketEntryUrl,
+    sortCatalog,
     type ModCatalogCategory,
     type ModCatalogEntry,
+    type ModSortOrder,
 } from './modCatalog';
 import { useModCatalog, type CatalogState } from './useModCatalog';
 
@@ -191,6 +195,15 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
     const [notice, setNotice] = useState<string | null>(null);
     const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
     const [wide, setWide] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= WIDE_MIN_PX));
+    /* 排序：默认「推荐」= catalog 原序（官网的推荐顺序就是维护者排好的那份，见 modCatalog.sortCatalog）。
+     * 只影响列表呈现，不影响分组归属 —— 分组仍按 categories 顺序，组内才按这里排。 */
+    const [sortOrder, setSortOrder] = useState<ModSortOrder>('recommended');
+    /* 批量选择模式：开启后每行左侧出现复选框，标题栏出现批量动作。
+     * 关闭时**清空选择** —— 留着看不见的选中项，下次进多选会莫名其妙地带上一堆。 */
+    const [selecting, setSelecting] = useState(false);
+    const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+    /** 批量操作的进度（`done`/`total`），非 null 时禁止再点批量按钮。 */
+    const [batch, setBatch] = useState<{ kind: 'install' | 'uninstall'; done: number; total: number } | null>(null);
 
     const pendingActionId = useRef<string | null>(null);
     const noticeTimer = useRef<number | null>(null);
@@ -224,6 +237,9 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
         setProgress({});
         setNotice(null);
         setPending(null);
+        setSelecting(false);
+        setSelectedIds(new Set());
+        setBatch(null);
         pendingActionId.current = null;
         if (noticeTimer.current !== null) {
             window.clearTimeout(noticeTimer.current);
@@ -314,7 +330,11 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
     }, [categoriesById, i18n.language]);
 
     /* 分组：已安装永远第一组（离线时它是唯一还能用的部分），然后按上游 `categories` 的顺序 ——
-     * 那是维护者排的，不是字母序。 */
+     * 那是维护者排的，不是字母序。
+     *
+     * 排序只作用于**组内**：分组是「这是什么类目」，顺序是「组里先看谁」，两件事不能混。
+     * 已安装组**不排序** —— 那是用户手上已有的东西，顺序稳定（按清单原序）比「按更新时间」更有用，
+     * 否则装一个新模组就可能让列表跳动。 */
     const groups = useMemo<Group[]>(() => {
         const needle = query.trim().toLocaleLowerCase();
         const keep = (item: Listing): boolean => needle === ''
@@ -328,16 +348,30 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
         if (installed.length > 0) {
             out.push({ key: 'installed', title: t('options.modMarketInstalledSection'), items: installed });
         }
+        /* 排序键取自 market 条目（已装项没有 catalog 时间戳，但「已安装」组不排序，所以无影响）。
+         * `sortCatalog` 吃 `ModCatalogEntry[]`，而这里要排的是 `Listing` —— 用 id 顺序做映射：
+         * 先排一遍 id，再按那个顺序重排 listing，避免为了排序去构造假的 catalog 条目。 */
+        const orderOf = (items: Listing[]): Listing[] => {
+            if (sortOrder === 'recommended' || items.length < 2) return items;
+            const entries = items
+                .map(item => item.market)
+                .filter((entry): entry is ModCatalogEntry => entry !== null);
+            if (entries.length < 2) return items;
+            const rank = new Map<string, number>();
+            sortCatalog(entries, sortOrder, i18n.language).forEach((entry, index) => rank.set(entry.id, index));
+            // 没有 market 条目的（理论上不会出现在非「已安装」组）沉底，保持原相对顺序。
+            return [...items].sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+        };
         const known = (catalogState.catalog?.categories ?? []).map(category => category.id);
         for (const id of known) {
             const items = others.filter(item => item.category === id);
-            if (items.length > 0) out.push({ key: `category:${id}`, title: categoryLabel(id), items });
+            if (items.length > 0) out.push({ key: `category:${id}`, title: categoryLabel(id), items: orderOf(items) });
         }
         // 认不得分类的归最后一组，不丢。
         const unknown = others.filter(item => item.category === null || !known.includes(item.category));
-        if (unknown.length > 0) out.push({ key: 'category:_other', title: t('options.modMarketSectionOther'), items: unknown });
+        if (unknown.length > 0) out.push({ key: 'category:_other', title: t('options.modMarketSectionOther'), items: orderOf(unknown) });
         return out;
-    }, [listings, query, catalogState.catalog, categoryLabel, t]);
+    }, [listings, query, catalogState.catalog, categoryLabel, t, sortOrder, i18n.language]);
 
     const selected = useMemo(
         () => listings.find(item => item.id === selectedId) ?? null,
@@ -391,6 +425,120 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
         modAction({ action: 'setEnabled', modId: mod.id, enabled: !mod.enabled });
     }, []);
 
+    /** 批量卸载的二次确认态（WebView2 里没有可用的原生 `confirm`，见 runBatchUninstall）。 */
+    const [batchUninstallConfirm, setBatchUninstallConfirm] = useState(false);
+
+    /** `installedById` 的 ref 镜像：批量安装的轮询回调需要读**最新**的清单，而闭包里的是旧的。 */
+    const installedByIdRef = useRef(installedById);
+    installedByIdRef.current = installedById;
+
+    /* ------------------------------------------------------------------ 批量选择 */
+    const toggleSelected = useCallback((id: string) => {
+        setSelectedIds(current => {
+            const next = new Set(current);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    }, []);
+
+    /** 当前可见（未折叠、未被搜索过滤掉）的条目 id —— 全选只选看得见的那些。 */
+    const visibleIds = useMemo(() => groups.flatMap(group => (folded.has(group.key) ? [] : group.items.map(item => item.id))),
+        [groups, folded]);
+
+    const selectAllVisible = useCallback(() => {
+        setSelectedIds(new Set(visibleIds));
+    }, [visibleIds]);
+
+    const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+
+    /* 批量动作的「能不能做」与逐条动作的判据**完全一致**（同一份 `canInstall` / `installed`）：
+     * 批量入口不该有自己的一套规则，否则会出现「批量里能装、单条不能装」这种说不清的状态。 */
+    const selectedListings = useMemo(
+        () => listings.filter(item => selectedIds.has(item.id)),
+        [listings, selectedIds],
+    );
+    const installable = useMemo(
+        () => selectedListings.filter(item => item.installed === null && item.market?.canInstall === true),
+        [selectedListings],
+    );
+    const uninstallable = useMemo(
+        () => selectedListings.filter(item => item.installed !== null),
+        [selectedListings],
+    );
+
+    /* 批量安装：**串行**逐个发。
+     *
+     * 为什么不并发：插件侧的安装走同一个串行 worker（`modActions`），并发发出去只会让它们排队，
+     * 而界面上的进度却会同时出现几条，用户无法判断「到底在装哪个」。串行至少让 done/total 有意义。
+     * 而且每个安装都要下载几十 MB，同时开多个只会互相抢带宽。
+     *
+     * 完成判据复用单条的那条：**清单里出现该 id**（插件重推设置树），不是 `done`（失败也发 done）。
+     * 这里用一个最长 90 s/项的兜底计时器推进，避免某个安装失败后整批卡死。 */
+    const runBatchInstall = useCallback(() => {
+        if (installable.length === 0) {
+            showNotice(t('options.modMarketBatchNothingInstallable'));
+            return;
+        }
+        const queue = installable.map(item => item.market!).filter(Boolean);
+        setBatch({ kind: 'install', done: 0, total: queue.length });
+        let index = 0;
+        const step = (): void => {
+            if (index >= queue.length) {
+                setBatch(null);
+                setSelecting(false);
+                setSelectedIds(new Set());
+                return;
+            }
+            const entry = queue[index];
+            setBatch({ kind: 'install', done: index, total: queue.length });
+            onInstall(entry);
+            index += 1;
+            /* 下一项等「这个 id 出现在已装清单里」或超时。轮询而不是订阅事件，是因为清单更新
+             * 本身就是通过设置树推来的，而那个信号最终也表现为 `installedById` 变化 —— 用 ref
+             * 读最新的那份即可，不必再造一条订阅。 */
+            const startedAt = Date.now();
+            const tick = (): void => {
+                const done = installedByIdRef.current.has(entry.id) || Date.now() - startedAt > 90_000;
+                if (done) step();
+                else window.setTimeout(tick, 500);
+            };
+            window.setTimeout(tick, 500);
+        };
+        step();
+    }, [installable, onInstall, t, showNotice]);
+
+    const runBatchUninstall = useCallback(() => {
+        if (uninstallable.length === 0) {
+            showNotice(t('options.modMarketBatchNothingUninstallable'));
+            return;
+        }
+        /* 卸载是**破坏性**的（删本机文件），批量时更要确认。用宿主确认框做不到 —— 页面在 WebView2 里
+         * 没有原生对话框，`window.confirm` 在 WebView2 里默认被宿主禁用（`AreDefaultScriptDialogsEnabled`
+         * 未开）。所以用页面自己的确认态：把按钮变成「确认卸载 N 项」，再点一次才执行。 */
+        if (!batchUninstallConfirm) {
+            setBatchUninstallConfirm(true);
+            return;
+        }
+        setBatchUninstallConfirm(false);
+        const queue = uninstallable.map(item => item.installed!);
+        setBatch({ kind: 'uninstall', done: 0, total: queue.length });
+        queue.forEach((mod, index) => {
+            // 卸载没有进度回报（插件删完就重推清单），按 300 ms 间隔顺序发出即可。
+            window.setTimeout(() => {
+                modAction({ action: 'uninstall', modId: mod.id });
+                setBatch({ kind: 'uninstall', done: index + 1, total: queue.length });
+                if (index + 1 >= queue.length) {
+                    window.setTimeout(() => {
+                        setBatch(null);
+                        setSelecting(false);
+                        setSelectedIds(new Set());
+                    }, 600);
+                }
+            }, index * 300);
+        });
+    }, [uninstallable, batchUninstallConfirm, showNotice, t]);
+
     if (!open) return null;
 
     const hostOf = (url: string): string => url.replace(/^https?:\/\//i, '').split('/')[0] ?? url;
@@ -424,6 +572,119 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
             >
                 {t('options.modMarketCategorySuffix')}
             </span>
+
+            {/* 排序 + 多选。两项都是**列表的呈现方式**，所以放在列表正上方而不是标题栏：
+                标题栏属于「这个窗口」，这里属于「这一列」。
+                排序项与市场官网（`MOD_MARKET_HOST`）的「排序」下拉逐字一致（推荐/最近更新/名称），
+                数据也是同一份 catalog.json，换个名字会让人以为两边不是一回事。
+                **域名只写在 `modCatalog.ts` 一处**（`verify-mod-market.mjs` 静态检查按这个前提工作），
+                注释里也用常量名指代。 */}
+            <div className="flex items-center gap-1 px-0.5" data-spw-market-toolbar="true">
+                <label className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-lg bg-[var(--st-fill)] px-1.5">
+                    <span className="shrink-0 text-[10px] text-[color:var(--st-t3)]">{t('options.modMarketSort')}</span>
+                    {/* 原生 `<select>` 的**弹出列表**不是 DOM，样式由浏览器按 `color-scheme` 画，
+                     * 不受 `--st-*` 令牌影响。本模态固定用深色令牌（`settingsTokens(false)`），
+                     * 而 WebView2 默认跟随系统浅色 ⇒ 弹层是白底、选项文字却继承了我们的浅色字，
+                     * 于是**白底白字**看不清（真机截图复现）。
+                     *
+                     * 修法：在这个 select 上显式声明 `colorScheme: 'dark'`，让 Chromium 用深色绘制
+                     * 弹层与其中的 option。同时给 option 也写死深底浅字 —— 部分 WebView2 版本会
+                     * 忽略 `color-scheme` 对 option 的作用（只认 option 自身的背景/前景），两层保险
+                     * 才不会退回白底白字。**不要**改成自绘下拉：那要重做键盘导航与焦点管理，
+                     * 为一个三选项的排序控件不值得。 */}
+                    <select
+                        value={sortOrder}
+                        onChange={event => setSortOrder(event.target.value as ModSortOrder)}
+                        aria-label={t('options.modMarketSort')}
+                        data-spw-market-sort={sortOrder}
+                        style={{ colorScheme: 'dark' }}
+                        className="h-full min-w-0 flex-1 cursor-pointer bg-transparent text-[11px] text-[color:var(--st-t1)] outline-none"
+                    >
+                        <option value="recommended" style={{ backgroundColor: '#2b2b30', color: '#f4f4f5' }}>{t('options.modMarketSortRecommended')}</option>
+                        <option value="updated" style={{ backgroundColor: '#2b2b30', color: '#f4f4f5' }}>{t('options.modMarketSortUpdated')}</option>
+                        <option value="name" style={{ backgroundColor: '#2b2b30', color: '#f4f4f5' }}>{t('options.modMarketSortName')}</option>
+                    </select>
+                </label>
+                <button
+                    type="button"
+                    onClick={() => {
+                        /* 退出多选时清空选择。**不放在 updater 里**：updater 必须是纯函数，
+                         * React 严格模式会调两次，在里面 setState 等于每次点击清两次。 */
+                        if (selecting) setSelectedIds(new Set());
+                        setSelecting(!selecting);
+                        setBatchUninstallConfirm(false);
+                    }}
+                    aria-pressed={selecting}
+                    data-spw-market-selecting={selecting ? 'true' : 'false'}
+                    className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[11px] transition-colors ${
+                        selecting
+                            ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'
+                            : 'bg-[var(--st-fill)] text-[color:var(--st-t2)] hover:text-[color:var(--st-t1)]'
+                    }`}
+                >
+                    {selecting ? t('options.modMarketSelectExit') : t('options.modMarketSelect')}
+                </button>
+            </div>
+
+            {/* 多选工具条：只在多选模式出现。全选只覆盖**看得见的**行（折叠/搜索过滤掉的不选），
+                否则用户会选中一堆自己没看见的东西然后批量卸载。 */}
+            {selecting ? (
+                <div className="flex flex-col gap-1 rounded-lg bg-[var(--st-fill)] px-2 py-1.5" data-spw-market-batch="true">
+                    <div className="flex items-center gap-1.5">
+                        <span className="min-w-0 flex-1 truncate text-[11px] text-[color:var(--st-t2)]" data-spw-market-selected-count={selectedIds.size}>
+                            {t('options.modMarketSelectedCount', { count: selectedIds.size })}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={selectAllVisible}
+                            className="shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] text-[color:var(--st-t3)] hover:text-[color:var(--st-t1)]"
+                        >
+                            {t('options.modMarketSelectAll')}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={clearSelection}
+                            className="shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] text-[color:var(--st-t3)] hover:text-[color:var(--st-t1)]"
+                        >
+                            {t('options.modMarketSelectNone')}
+                        </button>
+                    </div>
+                    {batch !== null ? (
+                        <span className="text-[10.5px] text-[color:var(--st-t3)]" data-spw-market-batch-progress="true">
+                            {batch.kind === 'install'
+                                ? t('options.modMarketBatchInstalling', { done: batch.done, total: batch.total })
+                                : t('options.modMarketBatchUninstalling', { done: batch.done, total: batch.total })}
+                        </span>
+                    ) : (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={runBatchInstall}
+                                disabled={installable.length === 0}
+                                data-spw-market-batch-install={installable.length}
+                                className="inline-flex h-6 items-center whitespace-nowrap rounded-md bg-[var(--st-accent)] px-2 text-[11px] font-medium text-[color:var(--st-on-accent)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                {t('options.modMarketBatchInstall', { count: installable.length })}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={runBatchUninstall}
+                                disabled={uninstallable.length === 0}
+                                data-spw-market-batch-uninstall={uninstallable.length}
+                                className={`inline-flex h-6 items-center whitespace-nowrap rounded-md px-2 text-[11px] font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-40 ${
+                                    batchUninstallConfirm
+                                        ? 'bg-[var(--st-warn)] text-black'
+                                        : 'bg-[var(--st-fill2)] text-[color:var(--st-t1)] hover:opacity-90'
+                                }`}
+                            >
+                                {batchUninstallConfirm
+                                    ? t('options.modMarketBatchConfirmUninstall', { count: uninstallable.length })
+                                    : t('options.modMarketBatchUninstall', { count: uninstallable.length })}
+                            </button>
+                        </div>
+                    )}
+                </div>
+            ) : null}
 
             {catalogState.status === 'loading' ? (
                 <CatalogNotice state={catalogState} t={t} onRetry={catalogState.refresh} />
@@ -467,6 +728,9 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
                                         pending={pending === item.id}
                                         compatible={item.market ? isFoliaCompatible(item.market, embeddedFolia) : null}
                                         t={t}
+                                        selecting={selecting}
+                                        checked={selectedIds.has(item.id)}
+                                        onToggleChecked={() => toggleSelected(item.id)}
                                         onOpen={() => {
                                             setSelectedId(item.id);
                                             setNarrowDetail(true);
@@ -520,6 +784,14 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
                  * StudioWindow 之外（它是岛里的一层），不自己写一份的话 `var(--st-accent)` 全是空值 ——
                  * 实测症状就是「安装」按钮没有背景、分隔线消失。这里照上游的做法补上同一份。 */
                 ...settingsTokens(false),
+                /* 放在展开**之后**：即使哪天 `settingsTokens` 也开始返回 `colorScheme`，本模态固定
+                 * 深色的意图也不该被它覆盖（本模态永远是 `settingsTokens(false)`，见上一行）。
+                 *
+                 * 它不是装饰：原生控件（`<select>` 的弹出列表、滚动条、未来的 `<input type=date>`）
+                 * 由浏览器按这个属性绘制，而 WebView2 默认跟随**系统**外观 —— 系统是浅色时下拉弹层
+                 * 会画成白底，与我们的浅色选项文字撞成白底白字（真机截图复现过）。写在这里而不是
+                 * 逐个控件上，是为了让以后新增的原生控件默认就是对的。 */
+                colorScheme: 'dark',
             }}
             data-spw-mod-market="true"
             data-spw-mod-market-status={catalogState.status}
@@ -558,6 +830,25 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
                     <span className="rounded-full bg-[var(--st-fill)] px-1.5 py-0.5 text-[10px] font-medium text-[color:var(--st-t2)]">
                         {t('options.modMarketBetaBadge')}
                     </span>
+                    {/* 免责声明：标题栏里的一条常驻说明。
+                     *
+                     * 为什么必须常驻而不是塞进「关于」页：模组出问题时用户的第一反应是找作者，
+                     * 而他能看到作者名的唯一界面就是这里。这条同时要挡住两个方向的误伤 ——
+                     * 找模组作者、找本插件作者 —— 所以措辞把「均与本插件无关」放在前半句。
+                     *
+                     * `truncate` + `title`：窄窗口下宁可截断也不能把标题行挤爆（那一行还有三个按钮），
+                     * 完整句子在悬停提示里，点击直接去本项目的 issue 页。 */}
+                    <button
+                        type="button"
+                        onClick={() => openExternalUrl(FEEDBACK_ISSUE_URL)}
+                        title={t('options.modMarketDisclaimer')}
+                        aria-label={t('options.modMarketDisclaimer')}
+                        data-spw-market-disclaimer="true"
+                        className="ml-1 hidden min-w-0 max-w-[420px] shrink items-center gap-1 truncate rounded-md border border-[color:var(--st-line2)] px-2 py-0.5 text-left text-[10.5px] leading-[16px] text-[color:var(--st-t3)] transition-colors hover:border-[color:var(--st-line)] hover:text-[color:var(--st-t2)] md:inline-flex"
+                    >
+                        <Info size={11} className="shrink-0" aria-hidden="true" />
+                        <span className="truncate">{t('options.modMarketDisclaimerShort')}</span>
+                    </button>
                     <div className="flex-1" />
                     <div className="flex shrink-0 items-center gap-2">
                     <button
@@ -677,10 +968,14 @@ const ModRow: React.FC<{
     /** 刚点过安装、插件还没回传第一条进度。没有它的话，从点击到首帧进度之间界面毫无反应。 */
     pending: boolean;
     compatible: boolean | null;
+    /** 多选模式：左侧出现复选框，点击整行变成「切换选中」而不是「打开详情」。 */
+    selecting: boolean;
+    checked: boolean;
+    onToggleChecked: () => void;
     t: (key: string, options?: Record<string, unknown>) => string;
     onOpen: () => void;
     onInstall: (entry: ModCatalogEntry) => void;
-}> = ({ item, active, progress, pending, compatible, t, onOpen, onInstall }) => {
+}> = ({ item, active, progress, pending, compatible, selecting, checked, onToggleChecked, t, onOpen, onInstall }) => {
     /* 忙碌态要看**两个**来源：`pending` 是「我刚点了安装」，`progress` 是「插件已经在报进度」。
      *
      * 只看 progress 是不够的 —— 插件那边有 200 ms 节流（`ModProgressThrottle`），再加上 IPC 往返，
@@ -704,16 +999,38 @@ const ModRow: React.FC<{
             data-installed={item.installed ? 'true' : 'false'}
             data-spw-market-category={item.category ?? ''}
             data-spw-market-compatible={compatible === null ? 'unknown' : compatible ? 'true' : 'false'}
-            onClick={onOpen}
+            data-spw-market-checked={selecting ? (checked ? 'true' : 'false') : undefined}
+            onClick={selecting ? onToggleChecked : onOpen}
             onKeyDown={event => {
                 if (event.target !== event.currentTarget) return;
                 if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
-                    onOpen();
+                    if (selecting) onToggleChecked();
+                    else onOpen();
                 }
             }}
-            className={`group relative flex cursor-pointer select-none items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors ${active ? 'bg-[var(--st-fill2)]' : 'hover:bg-[var(--st-fill)]'}`}
+            aria-pressed={selecting ? checked : undefined}
+            className={`group relative flex cursor-pointer select-none items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                selecting && checked ? 'bg-[var(--st-fill2)] shadow-[inset_0_0_0_1px_var(--st-accent)]'
+                    : active ? 'bg-[var(--st-fill2)]'
+                        : 'hover:bg-[var(--st-fill)]'
+            }`}
         >
+            {/* 复选框：多选模式下出现在最左侧。它是**视觉锚点**，点击由整行承担（`onClick` 已按
+                `selecting` 分流），所以这里只画不接事件 —— 给复选框单独接事件会出现
+                「点框和点行行为不同」的割裂感。 */}
+            {selecting ? (
+                <span
+                    aria-hidden="true"
+                    className={`grid h-4 w-4 shrink-0 place-items-center rounded border transition-colors ${
+                        checked
+                            ? 'border-[color:var(--st-accent)] bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'
+                            : 'border-[color:var(--st-line2)]'
+                    }`}
+                >
+                    {checked ? <Check size={11} strokeWidth={3} /> : null}
+                </span>
+            ) : null}
             <ModAvatar name={item.name} id={item.id} previewUrl={item.previewUrl} size={38} />
             <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex min-w-0 items-center gap-1.5">

@@ -418,9 +418,30 @@ body.spw-injected {
     pointer-events: none;
 }
 
-/* 鼠标穿透: gone from the layout AND from hit testing. */
+/* 鼠标穿透: the capsule **stays** on screen and stays clickable.
+ *
+ * v0.5.2 曾经把它 `display: none`（连同 `App.tsx` 热区上报里的两条一起撤掉），理由是「穿透时
+ * 点击属于桌面」。那个理由只对**画面本体**成立，对这颗按钮不成立 —— 它本来就是给用户找回控制权
+ * 用的入口之一，把它藏掉等于在用户最需要它的时候拿走了它（用户报告：「打开鼠标穿透后，右下角的
+ * 按钮不见了」）。
+ *
+ * 现在的分工：
+ *  - **画面本体**穿透（色键像素 + 捕获窗区域外），点桌面；
+ *  - **胶囊与齿轮**始终是热区（`App.tsx` 的热区收集无条件上报它们），点按钮。
+ *
+ * 这条与 `docs/lessons.md` §4 那条「穿透时隐藏一个入口 = 撤掉一条逃生通道」是同一个教训的
+ * 第二次记录：逃生通道只能**增加**，不能靠「反正还有热键」把可见入口拿掉 —— 热键是记忆负担，
+ * 可见按钮不是。
+ *
+ * 注意：这里**不再**有任何 `display:none`。如果将来要按需隐藏，必须同时改 `App.tsx` 里
+ * 热区上报的那两条 `push(...)`，否则会在同一个位置留下一个看不见的可点区域（lessons §4 里
+ * 「隐藏与撤热区必须成对」）。
+ */
 .spw-player-capsule[data-passthrough='true'] {
-    display: none;
+    /* 保留在布局里：`display:none` 会让 `getBoundingClientRect()` 变成 0×0，热区就上报不出去。 */
+    display: flex;
+    /* 穿透模式下背景是桌面的，半透明黑底可能看不清 —— 给它一点描边保证可见。 */
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.55));
 }
 
 /* The market's click target, laid over the track's left end.

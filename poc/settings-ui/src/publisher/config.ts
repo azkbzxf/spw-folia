@@ -63,6 +63,24 @@ export interface PublisherInputs {
     subtitleTheme?: Theme;
     isDaylight: boolean;
     seed?: string;
+    /**
+     * 当前选中的**模组样式**是否由宿主画背景（`ModStyleEntry.hostBackground`）。内置样式传
+     * `undefined`。
+     *
+     * 必须由调用方传进来而不是在这里读全局：`buildConfig` 是纯函数、在发布那一刻执行，而
+     * `window.__SPW_FOLIA_MOD_VISUALIZERS__` 可能在那一刻还没就绪（模组异步激活）。传进来的值
+     * 与货架用的是同一份，所以「货架怎么判」与「发出去的配置怎么判」永远一致。
+     */
+    modHostBackground?: boolean;
+    /**
+     * 模组样式自己画满视口时，是否**保留**透明窗口（接受品红雾）。缺省 `true`。
+     *
+     * 与 `transparencyCompat.acceptModHaze` 是同一个开关：publisher 用它决定「要不要按 unsupported
+     * 处理」，货架用它决定「要不要提示」。两处读同一个值，结论才不会分叉。
+     */
+    acceptModHaze?: boolean;
+    /** 用户自定义的背景图（莫奈 / 漫游的图源）。`buildBackgroundConfig` 的解释见其自身 KDoc。 */
+    customImage?: { name: string; url: string } | null;
 }
 
 export interface ConfigPublisherBridge {
@@ -238,7 +256,7 @@ const materializeRenderQuality = (
  *  its glyphs that way). Belt and braces is cheap here; a NaN canvas is not diagnosable by users. */
 export const buildTuningBundle = (
     settings: SettingsSnapshot,
-    options?: { transparent?: boolean; isDaylight?: boolean },
+    options?: { transparent?: boolean; isDaylight?: boolean; modHostBackground?: boolean; acceptModHaze?: boolean },
 ): VisualizerTuningBundle => {
     const bundle: Record<string, Record<string, unknown>> = {};
     for (const [mode, tuning] of Object.entries(settings.styleTunings)) {
@@ -254,7 +272,11 @@ export const buildTuningBundle = (
     if (bundle.machi) bundle.machi = normalizeMachiTuning(bundle.machi) as unknown as Record<string, unknown>;
     if (options?.transparent === true) {
         const styleMode = settings.styleId as StyleMode;
-        const override = transparentStyleTuning(styleMode, { isDaylight: options.isDaylight === true });
+        const override = transparentStyleTuning(styleMode, {
+            isDaylight: options.isDaylight === true,
+            modHostBackground: options.modHostBackground,
+            acceptModHaze: options.acceptModHaze,
+        });
         if (override) bundle[styleMode] = { ...bundle[styleMode], ...override };
     }
     /* #929 / issue #22 item 1: LAST, after both `normalizeMachiTuning` and the transparent override.
@@ -267,7 +289,7 @@ export const buildTuningBundle = (
     return bundle as VisualizerTuningBundle;
 };
 
-export const buildConfig = ({ settings, track, theme, subtitleTheme, isDaylight, seed, customImage }: PublisherInputs): ObsBrowserSourceConfig => {
+export const buildConfig = ({ settings, track, theme, subtitleTheme, isDaylight, seed, customImage, modHostBackground, acceptModHaze }: PublisherInputs): ObsBrowserSourceConfig => {
     const appearance = settings.appearance;
     const subtitle = settings.subtitle;
     const lyrics = buildLyricData(track);
@@ -325,6 +347,8 @@ export const buildConfig = ({ settings, track, theme, subtitleTheme, isDaylight,
         visualizerTunings: buildTuningBundle(settings, {
             transparent: settings.transparentPlayerBackground === true,
             isDaylight,
+            modHostBackground,
+            acceptModHaze,
         }),
         background: buildBackgroundConfig(settings, customImage) as ObsBrowserSourceConfig['background'],
         lyricsFontScale: clamp(appearance.fontScale, 0.85, 1.4),

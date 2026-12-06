@@ -28,8 +28,25 @@ import { extractInjectedMods } from '~/model/useInjectedMods';
 /** Size of the virtual screen inside the iframe; must stay 1920x1080 for the OBS layout. */
 const PREVIEW_WIDTH = 1920;
 const PREVIEW_HEIGHT = 1080;
-/** Folia's DEFAULT_SAMPLE_ZOOM (VisPlayground.tsx): the sample is slightly enlarged and cropped. */
-const SAMPLE_ZOOM = 1.15;
+/**
+ * 预览的缩放语义：**contain（完整可见）**，不是 cover。
+ *
+ * 上一版是 `Math.max(...) * 1.15` —— 照抄上游 `VisPlayground` 的「略微放大并裁切」。但上游那个
+ * 用法有配套的裁切容器，而我们这里是一个缩放过的 iframe，于是：
+ *
+ *  - `Math.max` 是 cover 语义：只要预览框的宽高比不是 16:9（实测 1776×1110 比 16:9 更方），
+ *    按宽度放大后高度就溢出；
+ *  - 再乘 1.15，溢出量被进一步放大；
+ *  - 用户看到的是「样式超出预览框」，而 `room` 这类把整个视口画满的模组最明显 —— 那不是模组的
+ *    问题，是我们把它放大了又没裁干净。
+ *
+ * 改成 `Math.min` 之后，1920×1080 的画面**完整装进**预览框，比例不匹配时上下或左右留黑边。
+ * 黑边是可接受的代价：预览窗的职责是让用户看到「这个样式长什么样」，裁掉边缘会让他误判构图
+ * （纵深类样式尤其明显），而黑边只是留白。
+ *
+ * `SAMPLE_ZOOM` 因此不再需要：它存在的唯一目的就是「放大到略微裁切」，与 contain 的语义相反。
+ * 不要为了「看起来更满」把它加回来 —— 那会让溢出的问题原样复发。
+ */
 const READY_TIMEOUT_MS = 4000;
 /** postMessage budget: the settings UI pushes config at most 10 Hz (protocol §4). */
 const MESSAGE_MIN_INTERVAL_MS = 100;
@@ -221,7 +238,8 @@ const LivePreview: React.FC<LivePreviewProps> = ({ paused, config, uploadedFonts
             }
             setHidden(false);
             setShouldLoad(true);
-            setScale((Math.max(width / PREVIEW_WIDTH, height / PREVIEW_HEIGHT)) * SAMPLE_ZOOM);
+            /* contain：整幅 1920×1080 完整可见，不裁切。见 SAMPLE_ZOOM 上方的说明。 */
+            setScale(Math.min(width / PREVIEW_WIDTH, height / PREVIEW_HEIGHT));
         };
         update();
         const observer = new ResizeObserver(update);
@@ -423,6 +441,10 @@ const LivePreview: React.FC<LivePreviewProps> = ({ paused, config, uploadedFonts
                         background: 'transparent',
                         transform: `translate(-50%, -50%) scale(${scale})`,
                         transformOrigin: 'center',
+                        /* 兜底裁切：contain 之后理论上不会溢出，但 `scale` 的浮点误差在
+                         * 某些 DPI 下仍可能露出 1px，且将来若有人改回 cover 语义，这一行能让
+                         * 溢出停在预览框内而不是盖到设置按钮上。iframe 的内容本来就该被框住。 */
+                        clipPath: 'inset(0)',
                     }}
                 />
             )}

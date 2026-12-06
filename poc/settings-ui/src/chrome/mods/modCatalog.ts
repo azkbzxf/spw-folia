@@ -118,6 +118,16 @@ export interface ModCatalogEntry {
     sourceUrl: string | null;
     /** 作者给的反馈/issue 地址（catalog 的 `bugs`）；null = 没给。同 [sourceUrl] 的 scheme 纪律。 */
     bugsUrl: string | null;
+    /**
+     * 上架日期（catalog 的 `addedAt`，实测形如 `2026-09-24`，104/104 条都有）。
+     *
+     * 只用来**排序**，不进任何判定。存成原样字符串而不是 `Date`：`YYYY-MM-DD` 的字典序就是时间序，
+     * 直接 `localeCompare` 即可，还免了时区把日期推前一天的坑。认不出形状（不是 `YYYY-MM-DD`
+     * 前缀）就是 null —— 市场站上的排序也把缺日期的排在最后，这里照做。
+     */
+    addedAt: string | null;
+    /** 最近更新日期（catalog 的 `updatedAt`）。语义同 [addedAt]。 */
+    updatedAt: string | null;
 }
 
 export interface ModCatalog {
@@ -163,6 +173,63 @@ const numOrNull = (value: unknown): number | null => {
 const normalizedSha256 = (value: unknown): string | null => {
     const text = str(value).toLowerCase();
     return /^[0-9a-f]{64}$/.test(text) ? text : null;
+};
+
+/**
+ * catalog 的日期字段（`addedAt` / `updatedAt`）→ `YYYY-MM-DD` 或 null。
+ *
+ * 只接受 `YYYY-MM-DD` 前缀（实测就是裸日期，没有时间与时区）。**不做 `new Date()` 解析**：
+ * `new Date('2026-09-24')` 按 UTC 午夜解释，在东八区显示成 09-24 没问题，但在 UTC-5 就变成
+ * 09-23 —— 排序会因此错位。字符串字典序没有这个问题，且正好是时间序。
+ */
+const isoDateOrNull = (value: unknown): string | null => {
+    const text = str(value);
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(text);
+    return match ? match[1] : null;
+};
+
+/** 日期降序比较：有日期的在前（新的在前），缺日期的沉底；两者都缺时保持原序（稳定排序）。 */
+const byDateDesc = (a: string | null, b: string | null): number => {
+    if (a === b) return 0;
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return b.localeCompare(a);
+};
+
+/**
+ * 市场侧栏的排序方式 —— 与 folium 市场官网（<https://folium-compound.cielaniska.top/>）的
+ * 「排序」下拉逐项一致：**推荐 / 最近更新 / 名称**。
+ *
+ * 为什么是这三项而不是自创：用户在官网已经见过这套选项，插件里换一套名字会让他以为
+ * 「这里的数据和官网不是一回事」。数据也确实是同一份 `catalog.json`。
+ */
+export const MOD_SORT_ORDERS = ['recommended', 'updated', 'name'] as const;
+export type ModSortOrder = (typeof MOD_SORT_ORDERS)[number];
+
+export const isModSortOrder = (value: unknown): value is ModSortOrder =>
+    typeof value === 'string' && (MOD_SORT_ORDERS as readonly string[]).includes(value);
+
+/**
+ * 按 [order] 排序一份条目数组（返回新数组，不改入参）。
+ *
+ * - `recommended`：**保持 catalog 原序**。那就是官网的「推荐」—— 维护者在 catalog 里排好的顺序，
+ *   我们没有任何比它更权威的推荐信号（没有下载量、没有评分），自己再排一次只会与官网不一致。
+ * - `updated`：`updatedAt` 降序。
+ * - `name`：名称按当前语言的排序规则升序（中文按拼音、英文按字母），名称相同再用 id 兜底，
+ *   保证结果稳定。
+ */
+export const sortCatalog = (
+    entries: readonly ModCatalogEntry[],
+    order: ModSortOrder,
+    locale = 'zh',
+): ModCatalogEntry[] => {
+    const copy = [...entries];
+    if (order === 'recommended') return copy;
+    if (order === 'updated') {
+        return copy.sort((a, b) => byDateDesc(a.updatedAt, b.updatedAt));
+    }
+    const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+    return copy.sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.id, b.id));
 };
 
 /**
@@ -245,6 +312,8 @@ const normalizeEntry = (raw: unknown, base: string): ModCatalogEntry | null => {
          * 「报告问题」那一行（`ModDetailPane` 的 `feedback.url`），这里一并带出来。 */
         sourceUrl: firstHttpUrl(source.repository, source.source) ?? null,
         bugsUrl: firstHttpUrl(source.bugs) ?? null,
+        addedAt: isoDateOrNull(source.addedAt),
+        updatedAt: isoDateOrNull(source.updatedAt),
     };
 };
 

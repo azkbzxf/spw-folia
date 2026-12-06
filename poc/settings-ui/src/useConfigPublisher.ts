@@ -10,14 +10,15 @@ import {
     type BridgeTrackMessage,
 } from '~/bridge';
 import {
-    effectiveVisualizerMode,
+    FALLBACK_VISUALIZER_MODE,
     snapshotFromState,
     useSettingsStore,
     type FontColorMode,
     type SettingsSnapshot,
-    type StyleMode,
 } from '~/model/settings';
 import { onSystemSchemeChange, systemPrefersLight } from '~/model/theme';
+import { isModStyleMode, normalizeModStyles, type ModStyleMode } from '~/model/modStyles';
+import { readInjectedModsFromBridge } from '~/model/useInjectedMods';
 import {
     ConfigPublisher,
     type PublisherLyricLine,
@@ -171,6 +172,8 @@ interface PublishHistoryEntry {
     song: string | null;
     lyricLines: number;
     transparent: boolean;
+    /** 这一版 config 发出去的 visualizerMode（诊断用：确认模组样式真的发过、发了几次）。 */
+    mode: string;
     updatedAt: number;
 }
 const publishHistory: PublishHistoryEntry[] = [];
@@ -194,6 +197,7 @@ const rememberPlayerConfig = (config: ObsBrowserSourceConfig | null | undefined)
         song: config.song?.name ?? null,
         lyricLines: config.lyrics?.lines?.length ?? 0,
         transparent: !!config.background?.transparent,
+        mode: config.visualizerMode,
         updatedAt: config.updatedAt,
     });
     if (publishHistory.length > 40) publishHistory.shift();
@@ -221,6 +225,66 @@ const ensurePlayerConfigSource = (): void => {
     } catch (error) {
         console.warn('[settings-ui] player-config source unavailable', error);
     }
+};
+
+/**
+ * 模组样式 `mode` 的 `hostBackground`（宿主是否自己画背景），读不到时返回 `undefined`。
+ *
+ * 复用 [normalizeModStyles] 而不是自己解析全局：那条函数是**货架与发布配置共用的唯一归一入口**
+ * （它已经处理了「禁用模组不算」「重复条目去重」「`hostBackground !== false` 的缺省语义」）。
+ * 在这里另写一份解析，早晚会和货架对不上 —— 而这正是本次 bug 的形状：两处判据不一致。
+ *
+ * 返回 `undefined`（而不是 `false`）表示**不知道**，调用方按保守的 native 处理；见
+ * `transparencyCompat.getStyleTransparencyCompat` 的取舍说明。
+ */
+const readModHostBackground = (mode: ModStyleMode): boolean | undefined => {
+    if (typeof window === 'undefined') return undefined;
+    try {
+        const host = window as Window & { __SPW_FOLIA_MOD_VISUALIZERS__?: unknown };
+        /* 两个来源各管一半，不能混：
+         *  - `visualizers`（含 `hostBackground`）来自 Shim 的全局；
+         *  - 模组清单（含 `enabled`）是**设置树注入成员**，只能从 bridge 读
+         *    （`readInjectedModsFromBridge`，与货架用的是同一条）。
+         * 少了后者，`normalizeModStyles` 会把禁用模组也当成可用，判据就与货架分叉了。 */
+        const entries = normalizeModStyles(host.__SPW_FOLIA_MOD_VISUALIZERS__, readInjectedModsFromBridge());
+        const found = entries.find(entry => entry.mode === mode);
+        return found ? found.hostBackground : undefined;
+    } catch {
+        // 模组运行时没起来 / 全局形状意外：不阻断发布，按「不知道」处理。
+        return undefined;
+    }
+};
+
+/**
+ * 播放页 registry 里当前**确实注册了**哪些 `mod:` 模式（Shim/activator 的全局）。
+ *
+ * 播放页的 `VisualizerRenderer` 用 `getVisualizerRegistryEntry(mode)` 取条目，而那个函数在查不到
+ * 时**回落成 classic**；更要命的是 `ObsBrowserSourceApp` 按 **config 签名**去重 —— 内容没变就
+ * 不再 `setConfig`，所以「先发 mod:、等注册好了也许就画出来了」是错的：它永远不会再解析一次。
+ *
+ * 因此发布层要把「还画不出来的 mod: 模式」暂时替换成内置回落样式：首帧是回落样式（而不是
+ * 静默的 classic），注册完成后再发真正的 mod: —— 内容变了，签名变了，播放页才会重新渲染。
+ */
+const readRegisteredModModes = (): Set<string> => {
+    if (typeof window === 'undefined') return new Set();
+    try {
+        const list = (window as Window & { __SPW_FOLIA_MOD_VISUALIZERS__?: unknown }).__SPW_FOLIA_MOD_VISUALIZERS__;
+        if (!Array.isArray(list)) return new Set();
+        const modes = new Set<string>();
+        for (const entry of list) {
+            const mode = entry && typeof entry === 'object' ? (entry as { mode?: unknown }).mode : null;
+            if (typeof mode === 'string' && mode.length > 0) modes.add(mode);
+        }
+        return modes;
+    } catch {
+        return new Set();
+    }
+};
+
+/** 当前选中的 mode 能不能真的发出去：内置的可以；模组的要求 registry 里已有这个模式。 */
+const publishableStyleId = (styleId: SettingsSnapshot['styleId']): SettingsSnapshot['styleId'] => {
+    if (!isModStyleMode(styleId)) return styleId;
+    return readRegisteredModModes().has(styleId) ? styleId : FALLBACK_VISUALIZER_MODE;
 };
 
 /** The config the player currently shows; `null` until the player received one. */
@@ -309,44 +373,50 @@ export const useConfigPublisher = (): void => {
                 });
             lastPublishedTheme = theme;
             lastPublishedSubtitleTheme = subtitleTheme;
-            /* issue #23 (second round): the SELECTED MOD STYLE has to reach `config.visualizerMode`.
+            /* issue #23: 选中的模组样式必须真的到达 `config.visualizerMode`。
              *
-             * The store keeps two fields on purpose (`model/settings.ts:305-321`): `visualizerMode` is
-             * always a legal builtin id — it is the fallback the player drops back to when a mod is
-             * uninstalled or disabled — and `modVisualizerMode` is the open-string `mod:<id>:<viz>`
-             * choice. `effectiveVisualizerMode` composes them, and until now only `Stage.tsx` used it
-             * (to highlight the right shelf tile). The publisher consumed the raw snapshot, so
-             * clicking a mod tile moved the highlight and re-pushed the SAME builtin mode: the player
-             * stayed on `classic` and the mod appeared to do nothing — the user's 「启用后没有效果」.
-             *
-             * Projected HERE, not in `snapshotFromState`: that snapshot is also what the page persists
-             * through the plugin (`bridge.ts` → `setSettings`), and persisting a `mod:` styleId would
-             * destroy the fallback invariant above and resurrect a mode whose mod is gone. This is a
-             * read of the current intent at publish time, not a second writer.
-             *
-             * The cast is the field's own shape: `SettingsSnapshot.styleId` is the builtin union, while
-             * upstream's published `VisualizerMode` is `BuiltinVisualizerMode | (string & {})`
-             * (`work/folia/folia-major-main/src/types.ts`), so a `mod:` value is legal on the wire and
-             * nothing downstream needs a type change. Builtin tunings lookups keyed on `styleId` simply
-             * miss for a mod style, which is the correct conservative behaviour (`docs/mods.md`). */
+             * 旧实现里 store 有两个字段、这里再做一次合成；现在 `styleId` 就是
+             * `state.visualizerMode`（内置 id 或 `mod:` 串），`snapshotFromState` 原样带出，
+             * 不需要在这一层再投影一次。上游发布的 `VisualizerMode` 本来就是开放 string，模组值
+             * 在线上是合法的。 */
+            /* 发布用的 styleId 与持久化的 styleId 只在一种情况下不同：**选中的模组样式还没注册**。
+             * 那时发它等于让播放页静默回落成 classic 并且不会重试（见 [readRegisteredModModes]）；
+             * 发内置回落样式则是可见的、且注册完成后 modsReady 会再推一次，签名变化让它生效。 */
             const snapshot: SettingsSnapshot = {
                 ...snapshotFromState(state),
-                styleId: effectiveVisualizerMode(state) as StyleMode,
+                styleId: publishableStyleId(state.visualizerMode),
             };
             return {
                 settings: snapshot,
                 theme,
                 subtitleTheme,
                 isDaylight: derived.isDaylight,
+                /* 模组样式的透明兼容判据（issue: 「Folia 8.0 以上的模组不适配透明背景」）。
+                 *
+                 * 值来自 Shim 发布的 `hostBackground`（模组自己声明的 `hostLayers.background`）。
+                 * 内置样式得到 `undefined`，`transparencyCompat` 只在 `mod:` 分支读它。
+                 *
+                 * 为什么在这里现读全局、而不是走 `useModStyles()` 那个 hook：这段是发布配置的
+                 * 回调，不是渲染路径；引一个 hook 会把它变成需要 React 上下文的函数，而
+                 * `themedInputs()` 也会在别处被直接调用。读的是同一个全局，结论与货架一致。 */
+                modHostBackground: isModStyleMode(snapshot.styleId)
+                    ? readModHostBackground(snapshot.styleId)
+                    : undefined,
+                /* 模组样式自己画满视口时**保留**透明（用户：「更希望保留透明但接受粉色」）。
+                 * 缺省 true —— 见 `transparencyCompat.TransparencyCompat` 里 hazy 的说明。 */
+                acceptModHaze: true,
                 /* 用户自定义的背景图（莫奈 / 漫游的图源）。同步读：`customBackground` 把图缓存在
                  * 这个模块变量里（见 `refreshCustomBackground`），异步读会让首帧先出封面再跳过去。 */
                 customImage: customBackgroundImage,
             };
         };
 
+        /** 我们这个发布器最后一次推出去的 mode（外部 `pushConfig` —— 比如宿主的 demo 配置 —— 不算）。 */
+        let lastPublishedMode: string | null = null;
         const publisher = new ConfigPublisher({ pushConfig: config => {
             // The shim re-emits `config` locally, so this only feeds the preview when the page has no
             // shim (browser dev): identity-checked, so the shim path never double-notifies.
+            lastPublishedMode = config.visualizerMode;
             rememberPlayerConfig(config);
             bridge.pushConfig(config);
         } }, {
@@ -411,6 +481,27 @@ export const useConfigPublisher = (): void => {
         });
         const offSettings = bridgeOn('settings', () => publisher.invalidate());
         const offConfig = bridgeOn('hello', () => publisher.invalidate());
+        /* 模组是**异步激活**的：首推 config 时播放页的 registry 里还没有 `mod:` 条目，
+         * `VisualizerRenderer` 会按 `getVisualizerRegistryEntry` 的默认回落画成 classic；而之后
+         * 只要 config 没变化，它不会自己再解析一次 —— 用户看到的就是「重启后记住的模组样式没了」。
+         * 激活完成（`modsReady`）后强制重推一次：同一份 mode，这次 registry 已有条目，才会真的画出来。 */
+        const offModsReady = bridgeOn<unknown>('modsReady', () => {
+            const host = window as Window & { __SPW_MODS_READY_REPUBLISH__?: number };
+            /* **只为本页自己选中的模组样式重推**。
+             *
+             * 不判 store 的话会踩到另一个消费者：`--demo` 模式下配置由宿主推（带歌词），设置岛的
+             * 发布器只是旁观；此时无条件重推会把宿主的配置换成岛自己那份（没有歌词），
+             * `verify-mod-market.mjs` 的 C2 就会看到「模组挂上了但一个字都没有」。
+             *
+             * 三个条件缺一不可：当前确实选着模组样式、该模式已经注册、且我们上次推的不是它。 */
+            const intended = useSettingsStore.getState().visualizerMode;
+            if (!isModStyleMode(intended)) return;
+            if (!readRegisteredModModes().has(intended)) return;
+            if (lastPublishedMode === intended) return;
+            host.__SPW_MODS_READY_REPUBLISH__ = (host.__SPW_MODS_READY_REPUBLISH__ ?? 0) + 1;
+            sync();
+            publisher.invalidate();
+        });
         // v0.3.0: a system dark/light flip while the window is transparent re-tints the text.
         const offScheme = onSystemSchemeChange(() => sync());
 
@@ -446,6 +537,7 @@ export const useConfigPublisher = (): void => {
             offLyrics();
             offSettings();
             offConfig();
+            offModsReady();
             offScheme();
             publisher.dispose();
         };

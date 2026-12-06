@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dices, ListMusic, Pause, Play, Shuffle, SkipBack, SkipForward } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { normalizeRandomModes, useSettingsStore } from '~/model/settings';
+import { ALL_UNCHECKED_MARKER, normalizeRandomModes, useSettingsStore } from '~/model/settings';
 import {
     bridgeOn,
     getBridge,
@@ -144,7 +144,8 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({ settingsOpen = false }) => {
      * one-style pool `pickRandomMode` falls back to the pool and rerolling would be a no-op.
      * (Folia's `randomPool.canReroll`: `modes.some(entry => entry !== mode)`.) */
     const rerollDisabled = useSettingsStore(
-        (s) => !normalizeRandomModes(s.randomVisualizerModes).some((mode) => mode !== s.visualizerMode),
+        (s) => s.randomVisualizerModes.includes(ALL_UNCHECKED_MARKER)
+            || !normalizeRandomModes(s.randomVisualizerModes).some((mode) => mode !== s.visualizerMode),
     );
     const { t } = useTranslation();
     const { meta, clockRef } = usePlaybackClock();

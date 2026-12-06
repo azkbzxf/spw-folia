@@ -14,7 +14,7 @@
  * ## 真相源
  *
  * 上游的实现读 localStorage 里的 `visualizer_mode`，并在 `hasVisualizerMode()` 判假时报缺失。本页
- * 不能照抄：注入岛里的选择存在自己的 zustand store 里（`visualizerMode` + `modVisualizerMode`），
+ * 不能照抄：注入岛里的选择存在自己的 zustand store 里（`visualizerMode`，可能是 `mod:` 串），
  * 而「模组装没装、启用没启用」由插件注入的 `mods` 成员说了算（页面没有第二份真相）。所以判据是：
  *
  *     当前 store 选了 `mod:<id>:<viz>`  **且**  该 id 不在「已装且启用」的清单里  ⇒ 报缺失
@@ -29,13 +29,12 @@
  * 涉及模组背景，`background` 一条永远不会出现。
  */
 import { useEffect, useState } from 'react';
-import { effectiveVisualizerMode, useSettingsStore } from '~/model/settings';
+import { useSettingsStore } from '~/model/settings';
 import {
     EMPTY_MISSING_SELECTIONS,
     readMissingFoliumSelections,
     type MissingFoliumSelection,
 } from '~/model/modStyles';
-import type { ModStyleMode } from '~/model/modStyles';
 import { useInjectedMods } from '~/model/useInjectedMods';
 
 export type { MissingFoliumSelection };
@@ -54,13 +53,8 @@ const EMPTY: MissingFoliumSelection[] = EMPTY_MISSING_SELECTIONS;
 export const useMissingFoliumSelections = (): MissingFoliumSelection[] => {
     const mods = useInjectedMods();
     /* 用 selector 而不是整个 store：上游面板在滑动条拖动时每帧都会重渲染，这里只关心两个字段。 */
-    const visualizerMode = useSettingsStore(state => state.visualizerMode);
-    const modVisualizerMode = useSettingsStore(state => state.modVisualizerMode);
-
-    const effective = effectiveVisualizerMode({
-        visualizerMode,
-        modVisualizerMode: modVisualizerMode as ModStyleMode | null,
-    });
+    /* 当前选择就是 `visualizerMode`（内置 id 或 `mod:` 串）—— 只有一份值，不需要合成。 */
+    const effective = useSettingsStore(state => state.visualizerMode);
 
     /* 结果按「两个输入」缓存：同一个 mode 与同一份清单必须给出同一个数组，否则上游那个
      * `useMemo([..., missingFoliumSelections])` 会每帧失效。`useInjectedMods` 每次 settings 事件都

@@ -16,22 +16,23 @@
  * standard checkerboard here). If the iframe never reports ready (older bundle without preview.html,
  * missing child shim) Stage falls back to the captured-frame sample (StylePreview, Ken Burns) — the
  * pause button drives whichever sample is showing. */
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Pause, Play } from 'lucide-react';
 import { STYLE_COUNT, STYLE_ENTRIES, type StyleEntry } from './styles';
 import StylePreview from './StylePreview';
 import LivePreview from './LivePreview';
-import { effectiveVisualizerMode, useSettingsStore, type StyleMode } from './settings';
-import { isModStyleMode, type ModStyleEntry, type ModStyleMode } from './modStyles';
+import { FALLBACK_VISUALIZER_MODE, useSettingsStore, type AnyStyleMode, type StyleMode } from './settings';
+import { isModStyleMode, type ModStyleEntry } from './modStyles';
 import { useInjectedMods, useModStyles } from './useInjectedMods';
-import { restoreRememberedModStyle } from './modStyleMemory';
 import { usePlayerConfig } from '~/useConfigPublisher';
+import { sendPlaybackControl } from '~/bridge';
+import { usePlaybackClock } from '~/chrome/playback/playbackClock';
 import { LyricStyleShelf, RANDOM_VISUALIZER_CHOICE, useShelfProbe, type ShelfValue } from './ShelfLive';
 
 interface StageProps {
     t: (key: string) => string;
-    visualizerMode: StyleMode;
-    onVisualizerModeChange: (mode: StyleMode) => void;
+    visualizerMode: AnyStyleMode;
+    onVisualizerModeChange: (mode: AnyStyleMode) => void;
     /** 0.7.22 随机池: whether the shelf should show the 随机 tile as chosen. */
     randomEnabled: boolean;
     onRandomChange: (enabled: boolean) => void;
@@ -48,7 +49,26 @@ const resolveModPreview = (mode: string, entries: readonly ModStyleEntry[]): str
     entries.find(entry => entry.mode === mode)?.previewUrl ?? null;
 
 const Stage: React.FC<StageProps> = ({ t, visualizerMode, onVisualizerModeChange, randomEnabled, onRandomChange, active }) => {
-    const [paused, setPaused] = useState(false);
+    /* 预览窗右上角那颗键 = **播放器的**播放/暂停键，不是「冻结这块小窗」。
+     *
+     * 以前它是纯本地 state：点它只让预览动画停住，播放器照旧在放 —— 用户看到的是「画面停了但
+     * 声音还在走」，而按钮图标又和播放器真实状态无关（播放器自己暂停时它还画着 ⏸）。
+     *
+     * 现在两条方向都接上：
+     *  - **读**：`usePlaybackClock().meta.playing` 是播放器推来的真实状态（`state` 事件里的
+     *    `playing`，由 Shim/插件按宿主播放状态填）。图标与 `paused` 都跟随它。
+     *  - **写**：点击发 `control` 的 `toggle`（与播放页播放条同一套协议，见 docs/protocol.md §3.1），
+     *    页面**不自己改状态**，等宿主回推 `state` 再重绘 —— 这样宿主拒绝或延迟时不会出现
+     *    「图标已经变了但声音没变」的假象。
+     *
+     * `paused` 同时驱动预览动画（LivePreview / 货架 / 兜底静态图）。播放器暂停时预览本来就该停，
+     * 所以两者共用一个值不会打架；区别只在于这个值现在来自播放器而不是本地开关。 */
+    const { meta } = usePlaybackClock();
+    const playerPlaying = meta.playing;
+    const paused = !playerPlaying;
+    const togglePlayback = React.useCallback(() => {
+        sendPlaybackControl('toggle');
+    }, []);
     const [liveFailed, setLiveFailed] = useState(false);
     const settingsState = useSettingsStore();
     /* issue #23: 模组样式走「第二套并行清单」——一份只在运行期存在、绝不进 STYLE_ENTRIES 的清单。
@@ -56,21 +76,14 @@ const Stage: React.FC<StageProps> = ({ t, visualizerMode, onVisualizerModeChange
      * visualizer」合成货架格。模组没装/没启用时这里是空数组，货架与计数完全与改动前一致。 */
     const injectedMods = useInjectedMods();
     const modEntries = useModStyles(injectedMods);
-    const modStyleMode = settingsState.modVisualizerMode;
-    /* 恢复上次选中的模组样式（issue：「选了第三方模组样式后，关闭 Folia 再打开就丢了」）。
-     *
-     * 挂在这里而不是 App 上：Stage 是全岛唯一同时拥有「已装模组清单」和「当前模组样式」的地方，
-     * 而恢复**必须**拿真清单校验（模组可能已被卸载）。
-     *
-     * **写入**不在这里 —— 写入订阅在 `modStyleMemory` 模块加载时就装好了。第一版把写和读都挂在
-     * 这个 effect 上，结果用户在播放页点货架时 Stage 还没挂载，记忆根本没写进去（真机验证
-     * `localStorage` 始终是 null）。 */
-    useEffect(() => {
-        restoreRememberedModStyle(injectedMods);
-    }, [injectedMods]);
-    /* 舞台大图与货架「选中格」都要用**真正在画的那个 mode**：选了模组样式时它必须是 `mod:`，
-     * 否则大图会一直停在回落的内置样式上（看起来像「点了没反应」）。 */
-    const effectiveMode = effectiveVisualizerMode(settingsState);
+    /* 舞台大图与货架「选中格」都用**真正在画的那个 mode**：它现在就是 store 的
+     * `visualizerMode`（内置 id 或 `mod:` 串），不再需要两份值合成。 */
+    const effectiveMode = settingsState.visualizerMode;
+    /* 两个上游组件要的是内置样式联合（它们按 mode 取字形/时钟）；模组样式对它们没有意义，
+     * 传回落目标即可 —— 真正的画面由 `value={effectiveMode}` 与 `thumbUrl` 决定。 */
+    const builtinMode: StyleMode = isModStyleMode(effectiveMode)
+        ? FALLBACK_VISUALIZER_MODE
+        : effectiveMode as StyleMode;
     // The player's current config, verbatim: no placeholder song, no guessed theme, no preset
     // background. `null` only until the player page has received its first config.
     const config = usePlayerConfig();
@@ -85,7 +98,7 @@ const Stage: React.FC<StageProps> = ({ t, visualizerMode, onVisualizerModeChange
                 className={`relative min-h-[160px] flex-1 overflow-hidden rounded-xl shadow-[0_0_0_1px_var(--st-line)]${transparent ? ' st-stage-transparent' : ''}`}
             >
                 {config != null && (liveFailed
-                    ? <StylePreview mode={visualizerMode} paused={paused} thumbUrl={modStyleMode ? resolveModPreview(modStyleMode, modEntries) : null} />
+                    ? <StylePreview mode={builtinMode} paused={paused} thumbUrl={isModStyleMode(effectiveMode) ? resolveModPreview(effectiveMode, modEntries) : null} />
                     : (
                         <LivePreview
                             paused={paused}
@@ -103,7 +116,9 @@ const Stage: React.FC<StageProps> = ({ t, visualizerMode, onVisualizerModeChange
                     type="button"
                     aria-label={t(paused ? 'options.resumePreview' : 'options.pausePreview')}
                     title={t(paused ? 'options.resumePreview' : 'options.pausePreview')}
-                    onClick={() => setPaused(previous => !previous)}
+                    /* 无障碍：这颗键切换的是播放器，告诉读屏软件它不是「预览」开关。 */
+                    aria-pressed={!paused}
+                    onClick={togglePlayback}
                     className="st-t-fast absolute right-3 top-3 z-40 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white hover:bg-black/65"
                 >
                     {paused
@@ -133,7 +148,7 @@ const Stage: React.FC<StageProps> = ({ t, visualizerMode, onVisualizerModeChange
                     />
                 </h3>
                 <LyricStyleShelf
-                    mode={visualizerMode}
+                    mode={builtinMode}
                     value={randomEnabled ? RANDOM_VISUALIZER_CHOICE : effectiveMode}
                     options={[
                         ...STYLE_ENTRIES.map((entry: StyleEntry) => ({
@@ -155,16 +170,8 @@ const Stage: React.FC<StageProps> = ({ t, visualizerMode, onVisualizerModeChange
                             onRandomChange(true);
                             return;
                         }
-                        if (isModStyleMode(value)) {
-                            /* 模组样式：写进 store 的 `modVisualizerMode`，内置样式那份值原样保留
-                             * （它是模组消失后的回落目标）。 */
-                            settingsState.setModVisualizerMode(value as ModStyleMode);
-                            return;
-                        }
-                        /* 手点一个内置样式 = 「就放这个」：模组选择必须一起清掉，否则大图还停在模组上，
-                         * 用户会以为点击无效。 */
-                        if (modStyleMode) settingsState.clearModVisualizerMode();
-                        onVisualizerModeChange(value);
+                        /* 内置与模组走同一条路：`visualizerMode` 收得下两种值。 */
+                        onVisualizerModeChange(value as AnyStyleMode);
                     }}
                     label={t('ui.animationMode')}
                     paused={paused}

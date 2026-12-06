@@ -42,8 +42,14 @@ import { DEFAULT_LYRIC_RENDER_QUALITY, normalizeLyricRenderQuality } from '@/uti
 import { getStyleTransparencyCompat } from './transparencyCompat';
 import { mergeTuningMap } from './mergeTuning';
 import { systemPrefersLight } from './theme';
-/* issue #23: 模组样式是**并列**类型，不进 `StyleMode`（见 modStyles.ts 文件头四处断言）。 */
-import type { ModStyleMode } from './modStyles';
+/* issue #23: 模组样式是**并列**类型，不进 `StyleMode`（见 modStyles.ts 文件头四处断言）。
+ *
+ * 0.6.2 起 `visualizerMode` 可以**直接**是 `mod:<modId>:<vizId>`：以前分成
+ * `visualizerMode`（内置）+ `modVisualizerMode`（模组）两份，由 `effectiveVisualizerMode`
+ * 合成；那套双字段 + localStorage 记忆 + 异步恢复的组合是「记忆还是乱」的根因（见文件末尾
+ * `AnyStyleMode` 的说明）。现在只有一份。 */
+import { isModStyleMode, modIsUsable, parseModStyleMode, type ModStyleMode } from './modStyles';
+import { readStyleCache, styleCacheWasMigrated } from './styleCache';
 /* 0.7.22 花火's tuning defaults live with the style's own module, not in `src/types.ts` (unlike the
  * 14 older styles), so they are imported from there.
  * 0.7.25 町景 / 雾笺 follow the same convention: both keep their defaults next to the style. */
@@ -78,6 +84,24 @@ export type StyleMode =
     | 'cappella'
     | 'diorama'
     | 'still';
+
+/**
+ * 「正在画的歌词样式」：内置样式，或 `mod:<modId>:<vizId>`。
+ *
+ * `StyleMode` 仍然是上游闭集（`check-style-sync.mjs` 会断言它的成员），所以模组值用
+ * `ModStyleMode` 这个并列类型表达；store 的 `visualizerMode` 两者都收。
+ *
+ * 为什么是**一个**字段而不是以前的 `visualizerMode` + `modVisualizerMode`：
+ *  · 两份值必然需要一个「谁优先」的合成规则，而规则本身又要在货架、发布器、随机池、
+ *    设置面板、缺失提示五处保持一致 —— 任何一处漏掉就是「货架高亮房间、画面却是 still」；
+ *  · 记忆（上次选择）因此也得存两份、在异步的模组清单到达后再「恢复」，于是又出现
+ *    首帧闪回、预置值被校验清掉、随机开关被预置副作用关掉这一串问题。
+ * 现在「选的」和「画的」是同一个值，设置树里的 `styleId` 也是它 —— 只有一份真相。
+ */
+export type AnyStyleMode = StyleMode | ModStyleMode;
+
+/** 模组样式失效（卸载/禁用/注册失败）时的回落目标。必须是内置样式里永远可用的一个。 */
+export const FALLBACK_VISUALIZER_MODE: StyleMode = 'sonnet';
 
 export type BackgroundMode = 'common' | 'monet' | 'nomand' | 'latent' | 'url' | 'sora';
 
@@ -175,6 +199,17 @@ export const STYLE_MODE_SHELF_ORDER: StyleMode[] = [
 export const DEFAULT_RANDOM_VISUALIZER_MODES: StyleMode[] = [...STYLE_MODE_SHELF_ORDER];
 
 /**
+ * 「全不选」写进随机池的哨兵值：表示**显式一项都没勾**，而不是上游的「空 = 全部内置」。
+ *
+ * 上游 `normalizeRandomVisualizerModes` 把空数组当成「全量内置」（`pool.length > 0 ? ... : 全量`），
+ * 所以只写 `[]` 会被归一化展开成全选，界面又全亮起来。用一个不匹配任何内置 id、也不匹配
+ * `mod:<modId>:<vizId>` 形状的字符串做哨兵，`normalizeRandomModes` 原样保留它、`pickRandomMode`
+ * 不把它当可抽样式，`PictureChecks` 因为不认识这个 value 自然一格都不亮。这样「全不选」是一个
+ * **看得见、可保持**的状态，随机池界面也不会因为关掉随机开关而跳走。
+ */
+export const ALL_UNCHECKED_MARKER = '__spw_random_pool_none__' as StyleMode;
+
+/**
  * 模组样式的 id 形状（`mod:<modId>:<vizId>`）。
  *
  * 这里**刻意只做形状判断**，不查「这个模组还装着吗」：`normalizeRandomModes` 是纯函数，而
@@ -191,11 +226,14 @@ const MOD_STYLE_ID_SHAPE = /^mod:[^:]+:.+$/;
  * 用户在池子里勾了模组样式，重开设置页就没了，而且随机永远不会抽到它。
  * 现在内置在前（保持用户熟悉的顺序）、模组在后（保持用户勾选的相对顺序），两类都不丢。
  *
+ * 「全不选」的显式哨兵 [ALL_UNCHECKED_MARKER] 原样保留（展开成全选会让界面又全亮）；除此之外，
  * 空选择仍然等于「全内置」：与上游 `normalizeRandomVisualizerModes` 的语义一致
  * （`pool.length > 0 ? ... : 全量`），否则清空池子会变成「什么都不抽」。
  */
 export const normalizeRandomModes = (value: unknown): StyleMode[] => {
     const selected = new Set(Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
+    /* 显式全不选要能存活到渲染和抽取：先认出哨兵，归一化后原样写回，不当成空数组展开。 */
+    if (selected.has(ALL_UNCHECKED_MARKER as string)) return [ALL_UNCHECKED_MARKER];
     const builtin = STYLE_MODE_SHELF_ORDER.filter(mode => selected.has(mode));
     // 模组的相对顺序取用户传进来的顺序，不按字母排：那是他自己勾出来的顺序。
     const mods: StyleMode[] = [];
@@ -214,6 +252,8 @@ export const pickRandomMode = (
     current: StyleMode,
     random: () => number = Math.random,
 ): StyleMode => {
+    /* 全不选 = 没有可抽的样式，画面停在最后一次抽到的那一个上（不换样式、也不跳界面）。 */
+    if (modes.includes(ALL_UNCHECKED_MARKER)) return current;
     const pool = normalizeRandomModes(modes);
     const alternatives = pool.filter(mode => mode !== current);
     const candidates = alternatives.length > 0 ? alternatives : pool;
@@ -322,13 +362,14 @@ interface SettingsState {
     activeSection: SettingsSection;
     setActiveSection: (section: SettingsSection) => void;
 
-    visualizerMode: StyleMode;
+    /** 当前样式：内置 id 或 `mod:<modId>:<vizId>`，与设置树的 `styleId` 是同一个值。 */
+    visualizerMode: AnyStyleMode;
     /** `options.preserveRandom` (0.7.22): a per-song reroll must not switch 随机模式 back off. */
-    setVisualizerMode: (mode: StyleMode, options?: { preserveRandom?: boolean; notify?: boolean }) => void;
+    setVisualizerMode: (mode: AnyStyleMode, options?: { preserveRandom?: boolean; notify?: boolean }) => void;
 
     /** Folia's own method names. `stubs/useVisualizerSettingsStore.ts` aliases Folia's store to this
      *  one, so the reused RandomPoolGroup / lyricStyleChoices code calls these three directly. */
-    handleSetVisualizerMode: (mode: StyleMode, options?: { notify?: boolean; preserveRandom?: boolean }) => void;
+    handleSetVisualizerMode: (mode: AnyStyleMode, options?: { notify?: boolean; preserveRandom?: boolean }) => void;
     handleToggleRandomVisualizerModePerSong: (enable: boolean, options?: { notify?: boolean }) => void;
     handleSetRandomVisualizerModes: (modes: readonly StyleMode[]) => void;
 
@@ -339,23 +380,6 @@ interface SettingsState {
     setRandomVisualizerModes: (modes: readonly StyleMode[]) => void;
     /** Another style from the pool for the song that is playing (never the current one). */
     rerollVisualizerMode: () => void;
-
-    /* issue #23 · 模组样式（`mod:<modId>:<vizId>`）的当前选择。
-     *
-     * 为什么单独一个字段而不是把 `mod:` 放进 `visualizerMode: StyleMode`：`StyleMode` 是上游闭集，
-     * 并进 `mod:` 会让 `scripts/check-style-sync.mjs:479-483` 报「StyleMode 联合多成员」，而它已挂进
-     * `vite build`。所以「当前画哪一样式」在这里是**两段**：
-     *   - `visualizerMode`：内置样式（永远有一个合法值，卸载/禁用模组时回落到它）；
-     *   - `modVisualizerMode`：模组样式，`null` 表示当前没选模组。
-     * 真正发出去的 mode 由 `effectiveVisualizerMode()` 合成（模组在就取它，否则取内置）。
-     *
-     * 不持久化进 `SettingsSnapshot`：模组清单由插件拥有，页面若把它写进设置树，卸载模组后就会
-     * 复活一个不存在的 mode（双写方，`docs/lessons.md:154-157`）。 */
-    modVisualizerMode: ModStyleMode | null;
-    /** 选一个模组样式（货架点了模组格时调用）。 */
-    setModVisualizerMode: (mode: ModStyleMode) => void;
-    /** 清掉模组选择（模组被卸载/禁用、或用户点了内置样式时）。 */
-    clearModVisualizerMode: () => void;
 
     /** Folia's storage keys mirrored for round-trip fidelity (no control in this window yet). */
     lyricMotion: number;
@@ -458,49 +482,89 @@ interface SettingsState {
     resetSubtitle: () => void;
 }
 
+/**
+ * 「本次页面生命周期里，用户/随机是否已经自己选过样式」。
+ *
+ * [applySnapshot] 用它拒绝远端覆盖：设置树里的 `styleId` 只在该页面还没做过选择时才生效。
+ * 为什么可以这样判：这里只有**一个**写者（本页），插件只是把本页发出去的值持久化后回推；
+ * 而回推可能比用户刚做的选择更旧（emit ≤10 Hz + 落盘防抖），没有这道锁就会出现「刚选好，
+ * 半秒后自己跳回去」。
+ *
+ * 页面重新加载时归零，所以「关闭 Folia 再打开」仍会恢复上一次的持久选择。
+ */
+let styleChosenLocally = false;
+
+/**
+ * 把「切到某个样式」折成一次 state patch：透明兼容守卫 + 随机开关语义。
+ *
+ * 三处入口（手选、开启随机、切歌重掷）共用这一份判定，避免同一个规则写三遍后分叉。
+ */
+const applyModeToState = (
+    state: SettingsState,
+    visualizerMode: AnyStyleMode,
+    options?: { preserveRandom?: boolean },
+): Partial<SettingsState> => {
+    /* 模组样式**永远不**因此关掉透明（`hazy`，见 `transparencyCompat` 的类型注释）：
+     * 用户明确要「保留透明、接受粉色」。内置样式仍按 unsupported 关掉，因为那些我们
+     * 完全掌握渲染，判死是负责的。 */
+    const compat = getStyleTransparencyCompat(visualizerMode, {
+        isDaylight: state.isDaylightTheme,
+        acceptModHaze: true,
+    });
+    // 0.7.22: a reroll inside the random pool keeps 随机 on; a style the user picked by hand
+    // while random was on means "play this one", so random switches itself off then.
+    const randomPatch = options?.preserveRandom ? {} : { randomVisualizerModePerSong: false };
+    if (compat !== 'unsupported') return { visualizerMode, ...randomPatch };
+    if (!state.transparentPlayerBackground) return { visualizerMode, ...randomPatch };
+    return { visualizerMode, ...randomPatch, transparentPlayerBackground: false, mousePassthrough: false };
+};
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
     activeSection: 'visualizer',
     setActiveSection: activeSection => set({ activeSection }),
 
-    visualizerMode: 'sonnet',
+    /* 首帧就画「上次的样式」：缓存是设置树 `styleId` 的同步镜像（见 `model/styleCache.ts`）。
+     * 缓存没有/坏了才落到默认值。 */
+    visualizerMode: (readStyleCache() as AnyStyleMode | null) ?? FALLBACK_VISUALIZER_MODE,
     // v0.2.0: some styles paint a large semi-transparent plate (monet's portrait card, lumiere's
     // light-theme dark field) that the colour-key window would turn into a pink haze. Selecting one
     // of those turns the transparent window (and mouse pass-through) back off, so the style is
     // always usable — see `model/transparencyCompat.ts`.
-    setVisualizerMode: (visualizerMode, options) =>
-        set(state => {
-            const compat = getStyleTransparencyCompat(visualizerMode, { isDaylight: state.isDaylightTheme });
-            // 0.7.22: a reroll inside the random pool keeps 随机 on; a style the user picked by hand
-            // while random was on means "play this one", so random switches itself off then.
-            const randomPatch = options?.preserveRandom ? {} : { randomVisualizerModePerSong: false };
-            if (compat !== 'unsupported') return { visualizerMode, ...randomPatch };
-            if (!state.transparentPlayerBackground) return { visualizerMode, ...randomPatch };
-            return { visualizerMode, ...randomPatch, transparentPlayerBackground: false, mousePassthrough: false };
-        }),
+    setVisualizerMode: (visualizerMode, options) => {
+        /* 用户（或随机重掷）自己做了选择 —— 从这一刻起，远端设置树里的 `styleId` 不再覆盖它。
+         * 理由见 [applySnapshot]：插件回推的是「页面自己发出去的那一份」，而那次回推可能比用户
+         * 刚做的选择更旧（emit 有 100 ms 节流、插件落盘还有 200 ms 防抖）。 */
+        styleChosenLocally = true;
+        set(state => applyModeToState(state, visualizerMode, options));
+    },
 
     randomVisualizerModePerSong: false,
     setRandomVisualizerModePerSong: enabled =>
         set(state => {
             if (!enabled) return { randomVisualizerModePerSong: false };
-            // Entering the pool draws a style at once, so the shelf and the shelf's first tab agree.
-            const current = state.visualizerMode;
+            /* 开启随机时立刻换一个样式，否则用户看到「打开了开关但画面没变」。
+             * `current` 就是 `state.visualizerMode` —— 现在「选的」和「画的」是同一个字段，
+             * 不再有「排除错了对象」的问题（旧实现排除的是内置那份，与画面不同步）。 */
             const pool = normalizeRandomModes(state.randomVisualizerModes);
-            const next = pool.length > 0 ? pickRandomMode(pool, current) : current;
-            return { randomVisualizerModePerSong: true, visualizerMode: next };
+            const next = pool.length > 0
+                ? pickRandomMode(pool, state.visualizerMode as StyleMode)
+                : state.visualizerMode;
+            styleChosenLocally = true;
+            return {
+                ...applyModeToState(state, next as AnyStyleMode, { preserveRandom: true }),
+                randomVisualizerModePerSong: true,
+            };
         }),
     randomVisualizerModes: DEFAULT_RANDOM_VISUALIZER_MODES,
     setRandomVisualizerModes: modes => set({ randomVisualizerModes: normalizeRandomModes(modes) }),
-    rerollVisualizerMode: () =>
-        set(state => {
-            const pool = normalizeRandomModes(state.randomVisualizerModes);
-            const next = pickRandomMode(pool, state.visualizerMode);
-            if (next === state.visualizerMode) return {};
-            const compat = getStyleTransparencyCompat(next, { isDaylight: state.isDaylightTheme });
-            const blocked = compat === 'unsupported' && state.transparentPlayerBackground;
-            return blocked
-                ? { visualizerMode: next, transparentPlayerBackground: false, mousePassthrough: false }
-                : { visualizerMode: next };
-        }),
+    rerollVisualizerMode: () => {
+        const state = get();
+        const pool = normalizeRandomModes(state.randomVisualizerModes);
+        const next = pickRandomMode(pool, state.visualizerMode as StyleMode);
+        if (next === state.visualizerMode) return;
+        styleChosenLocally = true;
+        set(current => applyModeToState(current, next as AnyStyleMode, { preserveRandom: true }));
+    },
 
     // Folia's names, forwarded to the implementations above so the reused panels (whose store import
     // is aliased to this one) can drive the pool. Kept as store fields so their identity is stable
@@ -509,12 +573,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         get().setVisualizerMode(mode, { preserveRandom: options?.preserveRandom }),
     handleToggleRandomVisualizerModePerSong: enable => get().setRandomVisualizerModePerSong(enable),
     handleSetRandomVisualizerModes: modes => get().setRandomVisualizerModes(modes),
-
-    /* issue #23: 模组样式的选择。两个 setter 都**不**写 `visualizerMode`：内置样式那份值必须一直
-     * 保持合法（模组卸载后它就是回落目标），所以两者互不改写。 */
-    modVisualizerMode: null,
-    setModVisualizerMode: mode => set({ modVisualizerMode: mode, randomVisualizerModePerSong: false }),
-    clearModVisualizerMode: () => set({ modVisualizerMode: null }),
 
     lyricMotion: DEFAULT_LYRIC_MOTION,
     setLyricMotion: lyricMotion => set({ lyricMotion }),
@@ -695,7 +753,8 @@ export const selectTuningSettings = (state: SettingsState): Record<string, unkno
 /** Exactly what the UI persists through the host: Folia storage-key names, JSON-serialisable. */
 export interface SettingsSnapshot {
     version: 1;
-    styleId: StyleMode;
+    /** 正在画的样式：内置 id 或 `mod:<modId>:<vizId>`。与 store 的 `visualizerMode` 同一个值。 */
+    styleId: AnyStyleMode;
     /** 0.7.22 随机歌词样式: the pool and whether one style is drawn per song. */
     randomVisualizerModePerSong: boolean;
     randomVisualizerModes: StyleMode[];
@@ -726,17 +785,46 @@ export interface SettingsSnapshot {
 }
 
 /**
- * issue #23: 真正要发出去（`config.visualizerMode`）与要画出来（舞台/预览）的那一个 mode。
+ * 一个模组样式现在还能不能画出来。
  *
- * 规则只有一条：**选了模组样式就用它，否则用内置样式**。模组样式是开放 string，上游
- * `VisualizerMode` 本来就是 `BuiltinVisualizerMode | (string & {})`
- * （`work/folia/folia-major-main/src/types.ts:141-142`），publisher 不需要任何改动。
+ * 两道判据，缺一不可：
+ *  1. **模组已装且启用**（`modIsUsable`，清单来自插件注入的 `mods` 成员）；
+ *  2. **该 visualizer 真的注册了**（`window.__SPW_FOLIA_MOD_VISUALIZERS__` 里有一个同 mode 的条目）。
+ *     只判 1 不够：模组装着但它的 `client.mjs` 注册失败时，画面会静默回落到 classic ——
+ *     用户看到「样式跳了」，却不知道为什么。
  *
- * 为什么要有这个函数：内置样式那一份 `visualizerMode` 必须**永远是合法值**（它是模组样式消失后的
- * 回落目标），所以两份值分开存、在这里合成，绝不互相覆盖。
+ * `visualizers` 为空/不是数组时**不判第 2 条**：模组是异步激活的，清单还没发布的那一刻
+ * 不能把用户的合法选择判死（那会把「刚启动」错判成「模组没了」）。
  */
-export const effectiveVisualizerMode = (state: Pick<SettingsState, 'visualizerMode' | 'modVisualizerMode'>): StyleMode | ModStyleMode =>
-    state.modVisualizerMode ?? state.visualizerMode;
+export const styleModeIsUsable = (mode: string, mods: unknown, visualizers: unknown): boolean => {
+    if (!isModStyleMode(mode)) return true; // 内置样式不在这里判
+    const parsed = parseModStyleMode(mode);
+    if (parsed === null) return false;
+    if (!modIsUsable(parsed.modId, mods)) return false;
+    if (!Array.isArray(visualizers) || visualizers.length === 0) return true;
+    return visualizers.some(entry => (
+        Boolean(entry) && typeof entry === 'object'
+        && (entry as { mode?: unknown }).mode === mode
+    ));
+};
+
+/**
+ * 模组样式失效时把当前选择收回内置回落目标。
+ *
+ * 只在「清单已经到达」时调用（空清单是「还没到」，不是「模组没了」）。返回是否真的改了，
+ * 调用方据此决定要不要写一次持久化。
+ *
+ * 这里**不保留**失效的 `mod:` 选择：重装同一个模组后不该莫名其妙跳回旧样式，而且留着一个
+ * 指向不存在模组的 `styleId` 会让设置树与画面长期不一致。
+ */
+export const reconcileVisualizerMode = (mods: unknown, visualizers: unknown): boolean => {
+    const state = useSettingsStore.getState();
+    if (!isModStyleMode(state.visualizerMode)) return false;
+    if (styleModeIsUsable(state.visualizerMode, mods, visualizers)) return false;
+    styleChosenLocally = true; // 这是一次修正，别让远端的旧值再把它推回去
+    useSettingsStore.setState({ visualizerMode: FALLBACK_VISUALIZER_MODE });
+    return true;
+};
 
 export const snapshotFromState = (state: SettingsState): SettingsSnapshot => ({    version: 1,
     styleId: state.visualizerMode,
@@ -856,18 +944,40 @@ export const resolveSubtitleOverlayLayout = (
     return fallback;
 };
 
+/* 旧版「模组样式记忆」迁移过来的值，视为用户已有的选择：设置树里还留着旧的内置 `styleId`，
+ * 那是「旧版没记过模组样式」的结果，不是用户的当前意图。让远端覆盖它 = 升级后记忆永远失效。 */
+if (styleCacheWasMigrated()) styleChosenLocally = true;
+
 /** Hydrates the store from a snapshot the plugin persisted (unknown/missing keys keep defaults). */
 export const applySnapshot = (snapshot: Partial<SettingsSnapshot> | null | undefined): void => {
     if (!snapshot || typeof snapshot !== 'object') return;
     const clean = <T>(value: T | undefined, fallback: T): T => (value === undefined || value === null ? fallback : value);
     useSettingsStore.setState(state => {
-        const visualizerMode = clean(snapshot.styleId, state.visualizerMode);
+        /* 远端 `styleId` 只在「本页还没做过选择」时生效。
+         *
+         * 这是把「记忆」真正收敛到一份的关键一步：设置树是持久层，它回推的就是本页发出去的值；
+         * 但回推比用户的操作慢（emit ≤10 Hz、插件落盘防抖），无脑覆盖会让刚选好的样式在半秒后
+         * 自己跳回去 —— 那正是用户看到的「记忆一团糟」。
+         *
+         * 首帧的样式来自 `styleCache`（store 初始值），所以这里即使不覆盖，画面也已经是对的；
+         * 一旦用户动过手，远端就只是回声，不该再修改意图。
+         */
+        const remote = typeof snapshot.styleId === 'string' && snapshot.styleId.length > 0
+            ? snapshot.styleId as AnyStyleMode
+            : null;
+        const visualizerMode = !styleChosenLocally && remote !== null
+            ? remote
+            : state.visualizerMode;
         // v0.2.0: a persisted snapshot may pair a style that cannot run transparent with the
         // transparent window on (e.g. the persisted store predates the guard, or the persisted
-        // style was changed elsewhere). Never hydrate that combination.
+        // style was changed elsewhere). Never hydrate that combination. 模组样式按用户要求保留透明
+        // （接受品红雾），所以这里传 `acceptModHaze: true`。
         const transparentBlocked =
             clean(snapshot.transparentPlayerBackground, state.transparentPlayerBackground) &&
-            getStyleTransparencyCompat(visualizerMode, { isDaylight: state.isDaylightTheme }) === 'unsupported';
+            getStyleTransparencyCompat(visualizerMode, {
+                isDaylight: state.isDaylightTheme,
+                acceptModHaze: true,
+            }) === 'unsupported';
         return {
             visualizerMode,
             randomVisualizerModePerSong: clean(snapshot.randomVisualizerModePerSong, state.randomVisualizerModePerSong),

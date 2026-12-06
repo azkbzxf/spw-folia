@@ -113,8 +113,8 @@ Runtime”）· .NET Framework 4.8（Windows 10 1903 起内置）。
 
 ## 版本
 
-当前版本 **v0.5.4**（2026-11-17，**预览版**）：Beta 模组系统 —— 这一版把「装得上、看得见、点得动」
-三件事补齐。每个版本的 `.spmod` 与 SHA-256
+当前版本 **v0.6.2**（2026-12-06，**预览版**）：模组歌词样式的设置面板、以及「记住上一次
+歌词样式」的底层重写 —— 修掉「重启后模组样式变回自带样式」。每个版本的 `.spmod` 与 SHA-256
 校验值都在 [GitHub Releases](https://github.com/azkbzxf/spw-folia/releases)，变更说明随各自的
 Release 发布。
 
@@ -123,8 +123,8 @@ v0.4.6 之后的一段时间有过一批只在本地构建、从未发布的版�
 v0.4.13 发布后当天因一个严重缺陷被**下架**，由 v0.4.14 修复替代。
 **下载时请只认 [Releases](https://github.com/azkbzxf/spw-folia/releases) 页面上仍然存在的版本。**
 
-各版本的详细变更见 [docs/release-notes-v0.5.4.md](docs/release-notes-v0.5.4.md) 与
-Releases 页面。
+各版本的详细变更见 [docs/release-notes-v0.6.2-preview.md](docs/release-notes-v0.6.2-preview.md)、
+[docs/release-notes-v0.6.0.md](docs/release-notes-v0.6.0.md) 与 Releases 页面。
 
 ## 从源码构建
 

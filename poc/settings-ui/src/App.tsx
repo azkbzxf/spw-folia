@@ -5,6 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { Settings, X, LifeBuoy } from 'lucide-react';
 import StudioWindow from '@/components/shared/StudioWindow';
 import VisPlaygroundSettingsPanel from '@/components/visualizer/window/VisPlaygroundSettingsPanel';
+/* 模组样式的设置面板：按 activator 发布的 schema **数据**自绘，值走同一份参数 store
+ * （`ModStyleEntry.settingsAccess`），见 styleEntry 处的说明。 */
+import ModSettingsForm from '~/chrome/mods/ModSettingsForm';
+import { useInjectedMods, useModStyles } from '~/model/useInjectedMods';
 import type { FontChoice } from '@/components/visualizer/window/FontTiles';
 import type { StyleDraft } from '@/components/visualizer/window/useTuningDrafts';
 import type { VisPlaygroundEditSection } from '@/components/visualizer/window/VisPlaygroundPreviewHotspots';
@@ -14,9 +18,9 @@ import type { SubtitleContentMode, Theme, VisualizerMode } from '@/types';
 import { DEFAULT_SUBTITLE_OVERLAY_LAYOUT } from '@/utils/lyrics/subtitleOverlayLayout';
 import {
     DEFAULT_SHOW_PLAYBACK_BAR,
+    FALLBACK_VISUALIZER_MODE,
     selectBackgroundActions,
     selectBackgroundConfig,
-    effectiveVisualizerMode,
     selectTuningSettings,
     snapshotFromState,
     useSettingsStore,
@@ -86,7 +90,6 @@ const App: React.FC<AppProps> = ({ injected }) => {
     const [problemPanelOpen, setProblemPanelOpen] = useState(false);
     /** issue #23: 「模组市场（Beta）」—— 平级模态，入口在右下角菜单里。 */
     const [modMarketOpen, setModMarketOpen] = useState(false);
-    const visualizerMode = state.visualizerMode;
     /* v0.4.11: off by default — the 救生圈 button sits over the artwork and is rarely needed twice.
      * The same self-check stays reachable from SPW 配置 → 支持与反馈 → 出现问题, which also works
      * when the player window itself fails to open. */
@@ -220,10 +223,8 @@ const App: React.FC<AppProps> = ({ injected }) => {
      * localStorage 键，播放页下次初始化才会拿到同一个值。挂在 App 上而不是控件里：控件只在设置窗打开时
      * 挂载，而「加载时同步一次」必须在页面加载时就发生。 */
     useEffect(() => installLyricRenderQualityMirror(), []);
-    /* 模组样式的「记住上一次选择」**不在这里**：写入与恢复都在 `main.tsx` 的模块加载时装好了
-     * （见 `model/modStyleMemory.ts` 的 `installModStyleWriter` / `installModStyleRestorer`）。
-     * 放在这个 effect 里试过，真机不生效 —— 页面首帧时 `useInjectedMods()` 还是空数组，
-     * 而清单到达后这个 effect 的依赖变化并不保证再跑一次。 */
+    /* 歌词样式的记忆/校验**不在这里**：`installStyleMemory()` 在 `main.tsx` 模块加载时就装好了
+     * （缓存写入 + 模组失效校验），与任何组件挂载顺序无关。 */
     useEffect(() => setSettingsUiOpenState(open), [open]);
 
     // v0.4.11: if the button is switched off while its panel is open, take the panel down with it.
@@ -267,10 +268,17 @@ const App: React.FC<AppProps> = ({ injected }) => {
              *
              * Not gated on `visible`: the capsule fades (`opacity:0`) on chrome idle but stays laid
              * out and stays a hit target by design — passthrough is the only thing that removes it. */
-            if (!state.mousePassthrough) {
-                push(document.querySelector('[data-spw-chrome="player-background"]'));
-                push(document.querySelector('[data-spw-chrome="mod-market-entry"]'));
-            }
+            /* 右下角胶囊（含左端的市场入口）**始终**上报热区，穿透模式下也一样。
+             *
+             * v0.5.2 曾经在穿透时把这两条撤掉，因为那时胶囊被 `display:none` 藏了起来
+             * （`app.css` 的 `.spw-player-capsule[data-passthrough='true']`）。用户随后报告
+             * 「打开鼠标穿透后，右下角的按钮不见了」—— 那是把逃生通道当成噪音处理掉了。
+             *
+             * 现在胶囊在穿透模式下照常显示（见 app.css 同处的注释），所以这里必须无条件上报：
+             * **隐藏与撤热区必须成对**，反过来「显示与加热区」也一样，少一边就是
+             * 「看得见点不到」或「看不见却点到」。 */
+            push(document.querySelector('[data-spw-chrome="player-background"]'));
+            push(document.querySelector('[data-spw-chrome="mod-market-entry"]'));
             push(document.querySelector('[data-spw-chrome="player-background-panel"][data-open="true"]'));
             /* issue #12: the 「出现问题」 button and its panel must stay clickable too, otherwise the
              *  very control meant to help a broken setup would be unreachable in passthrough mode. */
@@ -421,47 +429,81 @@ const App: React.FC<AppProps> = ({ injected }) => {
         }
     }, []);
 
-    /* 设置面板跟随**真正在画的那个**样式，而不是内置那一份。
+    /* 设置面板跟随**真正在画的那个**样式。
      *
-     * issue：切换模组样式时，右侧设置面板不跟着换。根因是这里一直用 `visualizerMode`（内置的
-     * 「回落目标」），而选模组样式只写 `modVisualizerMode` —— 那份从不变化，于是面板停在上一个
-     * 内置样式上，看起来「点了模组但设置没变」。
-     *
-     * `effectiveVisualizerMode` 是发布层与舞台用的同一个合成函数（模组在就取模组，否则取内置），
-     * 用它才能让面板、舞台、发布三者一致。
-     *
-     * 模组样式**没有**本岛的内置面板（面板是各内置样式自己的 React 组件），所以 `getStyleEntry`
-     * 只会回落到 classic 的表；这时用一个「无面板」的中性 entry 更诚实：显示样式名与通用说明，
-     * 而不是给用户一个「流光」的面板却画着模组的画面。 */
-    const effectiveStyleId = effectiveVisualizerMode(state);
+     * 旧实现里「选的」与「画的」是两个字段（`visualizerMode` + `modVisualizerMode`），面板读的是
+     * 内置那份，于是切模组时面板不动。现在 `visualizerMode` 就是画面上的那一个（内置 id 或
+     * `mod:` 串），面板、舞台、发布器读同一个值，不可能再分叉。 */
+    const effectiveStyleId = state.visualizerMode;
     const activeModStyle = isModStyleMode(effectiveStyleId) ? effectiveStyleId : null;
+    /* 模组样式清单：`settings`（schema）与 `settingsAccess` 就在这些条目上。
+     * 两段式是这两个 hook 的既有形状（`useInjectedMods` 给清单，`useModStyles` 从清单 + 注册表
+     * 算格子），货架与 Stage 也是这么用的。 */
+    const injectedModsForSettings = useInjectedMods();
+    const modStyleEntries = useModStyles(injectedModsForSettings);
+    const activeModStyleEntry = activeModStyle === null
+        ? null
+        : modStyleEntries.find(entry => entry.mode === activeModStyle) ?? null;
+    /* 内置样式面板读的是各自 tuning 的草稿。模组样式没有内置 tuning，用回落样式的草稿占位 ——
+     * 那个面板不会渲染（下面传的是 `ModSettingsForm`），但 `VisPlaygroundSettingsPanel` 的
+     * props 需要一个合法对象。 */
+    const tuningMode: StyleMode = activeModStyle === null
+        ? effectiveStyleId as StyleMode
+        : FALLBACK_VISUALIZER_MODE;
     /* 显式标成 `StyleEntry`：`getStyleEntry` 的返回类型是具体的，直接三元会把它窄化成一个
      * 「一定带 renderSettingsPanel」的联合，于是下面传 `undefined` 时类型对不上（tsc 报
      * 「missing properties …」）。标成接口本身，可选字段就真的是可选的。 */
     const styleEntry: StyleEntry = activeModStyle === null
-        ? getStyleEntry(visualizerMode)
+        ? getStyleEntry(effectiveStyleId as StyleMode)
         : {
-            mode: visualizerMode,
+            mode: tuningMode,
             order: 0,
             labelKey: '',
-            labelFallback: activeModStyle,
+            labelFallback: activeModStyleEntry?.label || activeModStyle,
             thumb: '',
-            // 模组样式没有本岛的内置面板：让下游走「无面板」分支，而不是借一个内置样式的面板。
-            renderSettingsPanel: undefined,
+            /* 模组样式的面板：**按 schema 数据自绘**。
+             *
+             * 上游那条 `renderSettingsPanel` 是一条 React 组件函数，它属于**播放页的 bundle**；
+             * 设置岛是另一个 bundle（同一份 document，但模块实例不共享），把播放页的组件拿到岛上
+             * 渲染会撞上「同一个 React 树里有两份 React」。所以岛上按数据自绘控件。
+             *
+             * **值/写入不经过插件、也不再造一份存储**：`ModStyleEntry.settingsAccess` 是播放页
+             * 上游 `createFoliumParamAccess` 的那个对象（由 `ModHostActivator` 挂到条目上），
+             * 模组 `ctx.getSettings()` 读的就是它。岛上直接 get/set/onChange，改了立刻作用到
+             * 渲染，持久化仍由上游参数 store 写 `folia_folium_params_v1` —— 只有一份值。 */
+            renderSettingsPanel: () => (
+                <ModSettingsForm
+                    modName={activeModStyleEntry?.label || activeModStyle}
+                    specs={activeModStyleEntry?.settings ?? []}
+                    access={activeModStyleEntry?.settingsAccess ?? null}
+                    hasCustomPanel={activeModStyleEntry?.hasCustomPanel === true}
+                />
+            ),
         };
     /** v0.2.0: does the selected style survive the transparent window, and does it need a downgrade? */
-    const styleCompat = getStyleTransparencyCompat(visualizerMode, { isDaylight: state.isDaylightTheme });
+    const styleCompat = getStyleTransparencyCompat(effectiveStyleId, { isDaylight: state.isDaylightTheme });
     const styleLabel = t(styleEntry.labelKey) || styleEntry.labelFallback;
     const compatNote = styleCompat === 'unsupported'
         ? `当前样式「${styleLabel}」无法在透明窗口下显示（会留下大片键色区域），已自动关闭透明背景。切换其他样式后可重新开启。`
-        : styleCompat === 'tuned' && state.transparentPlayerBackground
-            ? `透明模式下已简化「${styleLabel}」的大面积装饰，关闭透明背景后自动恢复。`
-            : null;
+        : styleCompat === 'hazy' && state.transparentPlayerBackground
+            /* 模组样式自己画满视口时保留透明，画面会带一层品红雾（用户的选择：宁可要雾也要透明）。
+             * 提示必须说明「这是这个样式自己画的背景，不是插件坏了」，否则用户会把它当 bug 上报。 */
+            ? `「${styleLabel}」自己绘制整幅画面，透明模式下会带一层品红色雾。这是该模组的渲染方式，不是显示错误；关掉透明背景即可恢复。`
+            : styleCompat === 'tuned' && state.transparentPlayerBackground
+                ? `透明模式下已简化「${styleLabel}」的大面积装饰，关闭透明背景后自动恢复。`
+                : null;
+    /* 面板顶部的「重置」按当前样式分派：
+     *  - 内置样式重置它自己的 tuning（原行为）；
+     *  - 模组样式重置**模组自己的参数**（`settingsAccess.reset`）—— 否则那个按钮会去重置
+     *    回落样式的 tuning，用户看到的却是「模组的设置被清了」，是一种静默的错配。 */
+    const modReset = activeModStyleEntry?.settingsAccess?.reset;
     const styleDraft: StyleDraft = useMemo(() => ({
-        tuning: state.styleTunings[visualizerMode],
-        change: (patch: Record<string, unknown>) => state.setStyleTuning(visualizerMode, patch),
-        reset: () => state.resetStyleTuning(visualizerMode),
-    }), [state, visualizerMode]);
+        tuning: state.styleTunings[tuningMode],
+        change: (patch: Record<string, unknown>) => state.setStyleTuning(tuningMode, patch),
+        reset: activeModStyle === null
+            ? () => state.resetStyleTuning(tuningMode)
+            : () => modReset?.(),
+    }), [state, tuningMode, activeModStyle, modReset]);
 
     const tuningSettings = useMemo(() => selectTuningSettings(state), [state]);
     const backgroundConfig = useMemo(() => selectBackgroundConfig(state), [state]);
@@ -653,7 +695,7 @@ const App: React.FC<AppProps> = ({ injected }) => {
                 stage={(
                     <Stage
                         t={t}
-                        visualizerMode={visualizerMode}
+                        visualizerMode={effectiveStyleId}
                         onVisualizerModeChange={mode => state.setVisualizerMode(mode)}
                         randomEnabled={state.randomVisualizerModePerSong}
                         onRandomChange={enabled => state.setRandomVisualizerModePerSong(enabled)}
@@ -667,7 +709,10 @@ const App: React.FC<AppProps> = ({ injected }) => {
                     t={t}
                     isDaylight={IS_DAYLIGHT}
                     theme={PREVIEW_THEME}
-                    visualizerMode={visualizerMode as VisualizerMode}
+                    /* 传「真正在画的」那个 mode：上游用它当 `key` 包住样式面板，key 不变就会
+                     * 复用同一个子树（切模组时面板停在第一个上）。现在这个值本身就是画面上的
+                     * 那一个（内置 id 或 `mod:` 串），key 一定跟着变。 */
+                    visualizerMode={effectiveStyleId as VisualizerMode}
                     visualizerEntry={styleEntry as never}
                     styleDraft={styleDraft}
                     settings={tuningSettings as never}

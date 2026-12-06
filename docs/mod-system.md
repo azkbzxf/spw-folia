@@ -280,8 +280,10 @@ window-capture 监听同时活着，一次 ESC 会关掉两层，破坏 `docs/pr
 | 断点 | 现象 | 修法 | 现在的守卫 |
 |---|---|---|---|
 | **插件不给宿主传 `--mods-dir`** | `HostForm.MountModsInterceptor` 走 `mods-dir none` 分支，不注册 `/__mods/` 拦截器；页面 `import('https://spw-folia-mods.local/<id>/client.mjs')` 必然失败，Shim 记错误后 `deactivate`，货架上**一格都没有** | `FoliaHostBridge.open()` 的 argv 里加 `--mods-dir <绝对路径>`（两个 argv 元素，不是一个拼接串） | `FoliaModStoreTest` 的 argv 形状断言 + 门禁 B 段 |
-| **模组样式从未进入 `config.visualizerMode`** | `modVisualizerMode` 存在独立字段里，而 `snapshotFromState` 只带内置的 `styleId`；点模组格只移动了货架高亮，推出去的还是 `classic` | `useConfigPublisher.ts` 的 `themedInputs()` 在**发布时**投影 `effectiveVisualizerMode(state)` 进 `styleId` | 门禁 C 段 + `Stage.tsx` 的高亮用的是同一个函数 |
+| **模组样式从未进入 `config.visualizerMode`** | 旧实现把选择拆成 `visualizerMode`（内置）+ `modVisualizerMode`（模组）两份，而 `snapshotFromState` 只带内置那份；点模组格只移动了货架高亮，推出去的还是 `classic` | **0.6.2 起只有一个字段**：`visualizerMode` 直接收 `mod:` 串，`snapshotFromState` 原样带出，发布层不需要再投影 | 门禁 C 段 + `verify-style-memory.mjs`（真 bundle）/ `verify-real-mods.mjs`（真 WebView2） |
 | **大预览框没有模组激活器** | 设置页左侧的大预览是**同源 iframe**（`preview.html` + `PreviewShim.js`），而 `Shim.js` 在子帧里第一行就 `return` —— 激活器从来不在那个文档里。Folia 渲染器拿到 `mod:<id>:<viz>` 在注册表里找不到，**静默回落**成内置样式：货架是模组、播放页是模组，只有大预览画的是 `classic` | 激活器抽成 `poc/webview/host/ModHostActivator.js`，**两个 shim 共用**（宿主把它前置进 `Shim.js` 资源，stage-web 把它作为 `_host/mod-host-activator.js` 放在 `preview.html` 的 `preview-shim.js` 之前）；`PreviewShim` 用 `getMods/emit/post` 三个注入点安装它，`LivePreview.tsx` 把设置树里的 `mods` 以 `settings` 消息转给子帧 | 门禁 C3（真 iframe + 真 `settings` 消息，断言子帧 `__SPW_FOLIA_MOD_VISUALIZERS__` 里有 `mod:` 模式） |
+
+| **重启后记住的模组样式变成内置样式** | 播放页第一份 config 在模组激活**之前**发出去，`VisualizerRenderer` 按 `getVisualizerRegistryEntry` 回落成 classic；而 `ObsBrowserSourceApp` 用 **config 签名**去重（`buildObsBrowserSourceConfigSignature`，忽略 `updatedAt`），之后即使再推一份内容相同的 config 也**不会** `setConfig`，画面永远停在 classic | 两件事一起做：① `useConfigPublisher` 的 `publishableStyleId` 在模组还没注册时先发**内置回落样式**（可见的回落，而不是静默 classic）；② `modsReady` 后重推一次 —— 这次内容从回落样式变成真正的 `mod:`，签名变化，播放页才会重新渲染 | `verify-real-mods.mjs` 的 `START_MODE=mod:<id>` 用例（断言播放页 DOM 里 `[data-folium-owner="<id>"]`） |
 
 **为什么激活器是「一份代码、两个宿主」而不是复制一份**：`addOldClientNames` 的包装与 `onRelease` 的收集各对应一次实测失败（§3.1-3.2）。第二份稍旧一点的副本会让「模组加载了但画不出字」只在**一个窗口**里复现，那是最难发现的一类 bug。
 
@@ -303,7 +305,12 @@ ctx 对象。而播放条的 ctx 是我们自己造的（上游的 `progressButt
 写进 `data-spw-mod-slot-seen` / `-failed`。返回 `null` 时页面上什么都不留，「没读到」和「读到了但被
 过滤」在外部看起来完全一样 —— 这个 bug 就是靠这两个属性在两次探针内定位的。
 
-**为什么投影在 publisher 而不是 `snapshotFromState`**：后者同时喂持久化（`bridge.ts` 的 `setSettings`），把 `mod:` 写进持久化的 `styleId` 会破坏「`visualizerMode` 永远是合法内置 id」这个回落前提 —— 模组被卸掉以后页面就再也回不到内置样式了。
+**为什么现在敢把 `mod:` 写进持久化的 `styleId`**：旧实现不敢，因为那会破坏「`visualizerMode`
+永远是合法内置 id」这个回落前提。现在回落不是靠类型，而是靠**运行期校验**：
+`reconcileVisualizerMode()` 在模组清单/注册表每次变化时检查当前 `mod:` 选择（模组已装且启用 +
+visualizer 真的注册了），失效就收回内置目标并写回设置树。首帧用 `spw-folia.styleId.v1` 这个同步
+镜像避免闪回，`applySnapshot` 用「本页做过选择就不再接受远端 styleId」挡住回声覆盖。
+细节见 [`docs/settings-ui-impl.md`](settings-ui-impl.md) §4.3。
 
 **顺带修掉的**：模组格的预览图曾是破图（`previewEntry` 是裸文件名，被当成站内相对路径解析成
 `https://spw-folia.local/preview.jpg`）。现在 `modStyles.ts` 用 Shim 挂在
@@ -366,12 +373,12 @@ ctx 对象。而播放条的 ctx 是我们自己造的（上游的 `progressButt
 | 能力 | 状态 | 原因 |
 |---|---|---|
 | `progressLayers` | 只注册不绘制 | 图层要叠在轨道上，v1 只做了按钮 slot |
-| `settingsSections` | 不支持 | 设置窗里没有模组设置面板；`folium.storage` 也是空实现 |
+| `settingsSections` | 不支持 | 模组**自己的整页设置卡片**不渲染；但 `registries.visualizers` 里声明的 `settings` **已支持** —— 设置岛按 schema 自绘，值走条目上的 `settingsAccess`（同一份参数 store） |
 | `backgrounds` / `stageLayers` / `homeTabs` / `playerPanelTabs` / `commands` / `styles` | 不支持 | 属于 Folia 桌面主窗口界面 |
 | Node 入口（`main`） | 不支持 | 没有 Node 运行时 |
 | `folium.sig.json` 校验 | 只展示不验证 | 需要上游的可信公钥与签名算法；UI 明确标「未验证」 |
-| 模组进随机池 | 不支持 | 随机池只认 `STYLE_MODE_SHELF_ORDER` |
-| 模组样式 + 透明窗口 | 不支持 | 按内置样式的保守策略当作不可适配，不靠 `??` 默认值假装 native |
+| 模组进随机池 | **支持** | 池子接受 `mod:` 串；开启随机/重掷走同一个 `visualizerMode` 字段 |
+| 模组样式 + 透明窗口 | **支持（`hazy`）** | 按模组自己声明的 `hostLayers.background` 判定：`true` → `native`，`false` → `hazy`（保留透明、接受品红雾）。缺省按 `native`，不替用户关透明 |
 
 这些边界都写进了面向使用者的 [`docs/mods.md`](mods.md)，改动能力时要两份一起改。
 

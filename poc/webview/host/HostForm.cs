@@ -2086,7 +2086,39 @@ namespace SpwFolia
 
         private void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
         {
-            log.Log("error", "webview process-failed kind=" + e.ProcessFailedKind + " reason=" + e.Reason);
+            /* 崩溃取证：只记 kind/reason 不足以定位根因（真机连续两次 BrowserProcessExited /
+             * reason=Unexpected，而崩溃前 fps 与内存都正常，说明不是 JS 层问题）。
+             *
+             * 补上三样能区分的证据：
+             *  - `kind` 决定是谁死的：`BrowserProcessExited` 是整个浏览器进程（含 GPU 进程）没了，
+             *    `RenderProcessExited` 只是渲染进程，`GpuProcessExited` 是 GPU 进程 —— 三者根因完全不同；
+             *  - `ExitCode` 是原生退出码：0xC0000005 是访问违例、0x80000003 是断点、0xC0000409 是
+             *    栈溢出/快速失败（Chromium 的 CHECK 失败常见），比 `Unexpected` 具体得多；
+             *  - `ProcessDescription` 在 SDK 支持时给出崩溃进程的可读名（GPU / 渲染 / 实用程序）。
+             *
+             * 都用 try/catch 包住：这几个属性在老 SDK 上不存在，取证代码本身绝不能让日志路径抛异常。 */
+            string detail = string.Empty;
+            try
+            {
+                /* 只在 SDK 提供时才写；用反射读，避免把一个可选属性变成编译期依赖。 */
+                System.Reflection.PropertyInfo exitProp = e.GetType().GetProperty("ExitCode");
+                if (exitProp != null)
+                {
+                    object value = exitProp.GetValue(e, null);
+                    if (value != null) detail += " exitCode=" + Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
+                }
+                System.Reflection.PropertyInfo descProp = e.GetType().GetProperty("ProcessDescription");
+                if (descProp != null)
+                {
+                    object value = descProp.GetValue(e, null);
+                    string text = value as string;
+                    if (!string.IsNullOrEmpty(text)) detail += " process=" + text;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            log.Log("error", "webview process-failed kind=" + e.ProcessFailedKind + " reason=" + e.Reason + detail);
             CloseWith("error", 1);
         }
 
