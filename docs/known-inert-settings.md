@@ -14,7 +14,8 @@
 
 | 组 | 控件 | 默认 | 作用 |
 |---|---|---|---|
-| 播放页 | 打开过渡动画（`transitionAnimation`） | 关 | 插件读 config → 宿主 `--no-curtain` → 页面按 `splash=0` 导航，不装上游开屏。**下一次打开 Folia 生效**（spawn 期参数） |
+| 播放页 | 顶栏「Folia 模式」入口（`showTopBarEntry`） | **开** | 插件读 config → 顶栏入口的 Compose 可见性 state → 控制已注册的 `afterComposable` 入口是否发射按钮（`FoliaTopBarEntry`）。关闭时直接返回、不占顶栏位置；重开时随 state 变化重组出现。**切换即时生效**，不影响「更多」菜单 / 托盘 / 快捷键 |
+| 播放页 | 打开过渡动画（`transitionAnimation`） | **开** | 插件读 config → 宿主 `--no-curtain` → 页面按 `splash=0` 导航，不装上游开屏。**下一次打开 Folia 生效**（spawn 期参数） |
 | 播放页 | 歌词样式预览动画（`previewAnimation`） | **开** | 设置树顶层布尔 → 页面 `usePreviewAnimation()`。关时货架走 `ShelfStatic`，**一个渲染器 chunk 都不加载**；开时走 `ShelfLiveView`（真实渲染器小图 + 磁盘缓存） |
 | 播放页 | 显示问题反馈按钮（`showProblemButton`） | **关** | 控制播放页右上角的救生圈按钮及其诊断面板。关闭时 **React 不挂载**（不是 CSS 隐藏），因此也不上报 hit region |
 | 播放页 | 保持屏幕唤醒（`keepScreenAwake`，issue #22 第 3 条） | **开** | 插件读 config → 设置树顶层布尔 → 宿主 `SetThreadExecutionState(ES_CONTINUOUS\|ES_DISPLAY_REQUIRED\|ES_SYSTEM_REQUIRED)`，播放页开着时阻止屏保与显示器休眠。关掉即恢复系统设置。宿主每 1 s 重断言一次（防别的进程改掉执行状态），关窗时清除；`--no-keep-awake` 是诊断用的逃生参数 |

@@ -76,11 +76,17 @@ interface AppProps {
     injected: boolean;
 }
 
+/**
+ * 播放页 chrome（右上角设置齿轮 / 左上角关闭 / 右下角播放页设置 + 模组市场入口）的空闲隐藏时间。
+ * 鼠标移动、按下、滚轮或任意按键都会重新计时；超过 5 秒没有输入时整组按钮淡出、不可点击。
+ */
+const CHROME_IDLE_MS = 5000;
+
 const App: React.FC<AppProps> = ({ injected }) => {
     const { t } = useTranslation();
     const state = useSettingsStore();
     const [open, setOpen] = useState(() => !injected);
-    /** protocol §7.5 v1 chrome: the gear fades out together with the cursor after 2.5 s idle. */
+    /** protocol §7.5 v1 chrome: 顶栏 / 底栏按钮在 5 s 无鼠标或键盘输入后淡出。 */
     const [chromeVisible, setChromeVisible] = useState(true);
     /** v0.1.7: bottom-right panel holding the player-page transparent-background switch. */
     const [playerPanelOpen, setPlayerPanelOpen] = useState(false);
@@ -368,9 +374,9 @@ const App: React.FC<AppProps> = ({ injected }) => {
 
     /* v0.5.4（用户报告：「开启鼠标穿透后右下角的按钮全部消失了」）：**穿透期间不许淡出**。
      *
-     * 这条淡出靠页面自己的 `pointermove` 唤醒（2.5 s 无操作就 `opacity:0`）。而鼠标穿透的含义正是
+     * 这条淡出靠页面自己的 `pointermove` 唤醒（5 s 无操作就 `opacity:0`）。而鼠标穿透的含义正是
      * 「每一次点击都属于桌面」：捕获窗只在已上报的热区里接事件，页面**收不到**外面那些 pointermove。
-     * 于是进入穿透 → 等 2.5 秒 → `chromeVisible=false` → 齿轮淡成 `opacity:0`，
+     * 于是进入穿透 → 等 5 秒 → `chromeVisible=false` → 齿轮淡成 `opacity:0`，
      * 而唯一能把它唤醒的输入恰好到不了页面 —— **右上角齿轮就此永久消失**，用户只能靠
      * `Ctrl+Alt+B` / `Ctrl+Alt+Shift+G` 这两个热键出来，而他多半不知道。
      *
@@ -390,16 +396,18 @@ const App: React.FC<AppProps> = ({ injected }) => {
         const show = () => {
             setChromeVisible(true);
             window.clearTimeout(timer);
-            timer = window.setTimeout(() => setChromeVisible(false), 2500);
+            timer = window.setTimeout(() => setChromeVisible(false), CHROME_IDLE_MS);
         };
         show();
         window.addEventListener('pointermove', show, { passive: true });
         window.addEventListener('pointerdown', show, { passive: true });
+        window.addEventListener('wheel', show, { passive: true });
         window.addEventListener('keydown', show);
         return () => {
             window.clearTimeout(timer);
             window.removeEventListener('pointermove', show);
             window.removeEventListener('pointerdown', show);
+            window.removeEventListener('wheel', show);
             window.removeEventListener('keydown', show);
         };
     }, [state.mousePassthrough]);

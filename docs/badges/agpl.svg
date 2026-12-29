@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="20" viewBox="0 0 72 20" role="img" aria-label="AGPL-3.0">
+  <title>AGPL-3.0</title>
+  <rect width="72" height="20" rx="5" fill="#286749"/>
+  <path transform="translate(6 4) scale(0.75)" d="M8 1l5 2v4c0 3.5-2.2 6-5 8-2.8-2-5-4.5-5-8V3ZM5.5 8l2 2 3.5-4" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="21" y="14" textLength="45" lengthAdjust="spacingAndGlyphs" fill="white" font-family="Arial, Liberation Sans, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="11" font-weight="600">AGPL-3.0</text>
+</svg>

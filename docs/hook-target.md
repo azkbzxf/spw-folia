@@ -1,14 +1,22 @@
 # Hook 目标：往 SPW 菜单里插入 Folia 条目
 
-两个相互独立的 hook，都在运行时解析：
+三个相互独立的 hook，都在运行时解析：
 
 | 菜单 | hook 位置 | 文件 |
 |---|---|---|
 | 迷你播放器 **更多** 弹层 | 宿主「往弹层里加条目」的辅助方法（`hookMethod`） | `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlugin.kt` |
 | 托盘（最小化图标）右键 | `compose-native-tray` 的 `RecordingComposableScope.snapshot()` | `spw-folia/src/main/kotlin/dev/spw/folia/FoliaTrayMenu.kt` |
+| SPW 主窗口顶栏「Folia 模式」 | 宿主顶栏 caption 按钮调用点（`afterComposable`） | `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlugin.kt` · `FoliaTopBar.kt` |
 
-两个 hook 各有自己的 `HookHandle` 与失败路径，任一失效不影响另一个。下文先讲 更多 弹层，
-托盘 hook 见 §4。
+三个 hook 各有自己的 `HookHandle` 与失败路径，任一失效不影响另外两个。下文先讲 更多 弹层，
+托盘 hook 见 §4。顶栏入口的结构发现（`HostTopBarDiscovery`）与 SPW-Lyrics 的 `HostUiDiscovery` 同一套规则：
+索引里唯一的 `BasicIconCaptionButton` 默认参数桥（`captionControl`）→ 调用它的无参 Composable
+（`captionEntry`）→ 在另一个类里调用 `captionEntry` 的唯一调用方（`caller`）。结果与菜单目标一起缓存在
+`host-targets.json`（`topBarChecked` / `topBarTarget`）；旧版本缓存没有这两个字段，升级后只会在后台补扫一次。
+顶栏入口是否显示由配置页开关 **顶栏「Folia 模式」入口** 控制（`config.json` 的 `showTopBarEntry`，默认
+`true`）：hook 只要顶栏目标可用就始终注册，`FoliaTopBarEntry` 读插件里的 Compose 可见性 state，关闭时
+直接返回、不发射任何节点，重开时随 state 变化重组出现。`FoliaConfigSync` 只在该开关真的变化时更新
+state（日志 `config showTopBarEntry=...`），切换即时生效；关闭它不影响「更多」菜单、托盘或快捷键。
 
 > **判据来源。** 本文所有「不许写死混淆名」的纪律，都来自 SPW 作者在创意工坊发的那篇
 > 【插件开发建议】关于插件调用 Hook API 时的反混淆。逐条存档在

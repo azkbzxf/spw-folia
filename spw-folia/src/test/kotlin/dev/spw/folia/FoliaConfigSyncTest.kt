@@ -229,6 +229,11 @@ class FoliaConfigSyncTest {
             FoliaConfigSyncAccess.defaultPreviewAnimation,
             sync.previewAnimation,
         )
+        assertEquals(
+            "顶栏「Folia 模式」入口 defaults to on",
+            FoliaConfigSyncAccess.defaultShowTopBarEntry,
+            sync.showTopBarEntry,
+        )
     }
 
     /** A real tree must still be read, so the fix did not trade the hang for a dead feature. */
@@ -298,6 +303,71 @@ class FoliaConfigSyncTest {
             sync.sync("watch")
             assertEquals("turning it back on must be read too", true, sync.previewAnimation)
             assertEquals("the second change must push again", 2, pushes.get())
+        } finally {
+            sync.stop()
+        }
+    }
+
+    /**
+     * 顶栏「Folia 模式」入口 (`showTopBarEntry`): plugin-owned 配置 page switch, default **on**.
+     * It is not a settings-tree member (the page does not consume it); instead FoliaConfigSync pushes
+     * real changes to the plugin's Compose visibility state through `onTopBarEntryChanged`. A callback
+     * on every watcher tick would recompose the host top bar once a second, so only real changes may
+     * notify; the callback itself is what makes the switch hot without re-registering the hook.
+     */
+    @Test(timeout = 15_000)
+    fun `showTopBarEntry is read from disk, defaults on and notifies only on real changes`() {
+        val dir = tmp.newFolder()
+        // 1) A config that predates the switch keeps it on and emits no visibility change.
+        File(dir, "config.json").writeText(
+            """{"transitionAnimation":false,"showProblemButton":false,"previewAnimation":true}""",
+        )
+        val rec = Recorder()
+        val notifications = Collections.synchronizedList(mutableListOf<Boolean>())
+        val sync = FoliaConfigSync(
+            log = rec::log,
+            files = DirResolver(dir),
+            onTopBarEntryChanged = { notifications.add(it) },
+        ) { rec.log("push") }
+
+        sync.start(FakeConfigManager(dir))
+        try {
+            assertEquals(
+                "an absent key must keep the compiled-in default (on)",
+                FoliaConfigSyncAccess.defaultShowTopBarEntry,
+                sync.showTopBarEntry,
+            )
+            assertTrue("the default must be on so upgrading users keep the entry", sync.showTopBarEntry)
+            assertTrue("no visibility change is pushed while the value stays at its default", notifications.isEmpty())
+            assertTrue(
+                "the first-sync log must state the value and that it is the compiled-in default: ${rec.snapshot()}",
+                rec.snapshot().any { it.contains("showTopBarEntry=true") && it.contains("default") },
+            )
+
+            // 2) Turning the switch off must be read from config.json and pushed exactly once.
+            val configFile = File(dir, "config.json")
+            configFile.writeText("""{"showTopBarEntry":false}""")
+            sync.sync("watch")
+            assertEquals("关闭顶栏「Folia 模式」入口 must be read from config.json", false, sync.showTopBarEntry)
+            assertEquals("turning it off must notify the visibility state once", listOf(false), notifications.toList())
+            assertTrue(
+                "the log must record the new value: ${rec.snapshot()}",
+                rec.snapshot().any { it.contains("showTopBarEntry=false") && it.contains("hidden") },
+            )
+
+            // Same value again: no callback (no needless recomposition of the host top bar).
+            sync.sync("watch")
+            assertEquals("an unchanged value must not notify again", listOf(false), notifications.toList())
+
+            // 3) Turning it back on must notify again, so the same hook shows the entry again.
+            configFile.writeText("""{"showTopBarEntry":true}""")
+            sync.sync("watch")
+            assertEquals("turning it back on must be read too", true, sync.showTopBarEntry)
+            assertEquals(
+                "turning it on must notify the visibility state once",
+                listOf(false, true),
+                notifications.toList(),
+            )
         } finally {
             sync.stop()
         }
@@ -563,6 +633,9 @@ private object FoliaConfigSyncAccess {
 
     /** Mirrors `FoliaConfigSync.DEFAULT_SHOW_PROBLEM_BUTTON`. */
     const val defaultShowProblemButton = false
+
+    /** Mirrors `FoliaConfigSync.DEFAULT_SHOW_TOP_BAR_ENTRY`. */
+    const val defaultShowTopBarEntry = true
 
     /** Mirrors `FoliaConfigSync.DEFAULT_TRANSITION_ANIMATION`. */
     const val defaultTransitionAnimation = true

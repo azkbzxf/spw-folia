@@ -21,7 +21,7 @@ composition hosting 的真实桌面透出方案。
 
 - 圆钮 `.spw-chrome-btn--player` 在 `right:32px; bottom:56px`（40×40，避开全屏时自动隐藏的任务栏触发条）；
   面板 `.spw-player-bg-panel` 在 `right:32px; bottom:108px`（宽 300）。透明时两个 chrome（圆钮 + 右上角齿轮）
-  **常驻**，不参与 2.5 s 闲置淡出。
+  **常驻**，不参与 5 s 闲置淡出。
 - 设置链路：开关 → `setTransparentPlayerBackground()` → `SettingsSnapshot.transparentPlayerBackground` →
   `ConfigPublisher` 推给宿主 → 宿主立刻套色键（**不必等插件回环**），同时转发插件持久化；页面从同一份设置
   树重建 `background.transparent`。宿主在构造函数（`--dev-settings` 之后）、stdin `settings`、页面

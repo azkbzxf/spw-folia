@@ -278,7 +278,7 @@ function runHost({ label, settings, flow }) {
             console.log(`${ok ? 'PASS' : 'FAIL'}  [${label}] ${name}${ok ? '' : '  -> ' + JSON.stringify(detail)}`);
         };
 
-        /** The chrome fades out after 2.5 s without pointer activity (protocol §7.5) and a faded
+        /** The chrome fades out after 5 s without pointer/keyboard activity (protocol §7.5) and a faded
          *  button is pointer-events:none, so every interaction wakes it first, like a real user. */
         const wakeChrome = () => evaluate(
             'try { window.dispatchEvent(new PointerEvent("pointermove", { clientX: 800, clientY: 450, bubbles: true })); } catch (e) {} return "woke";',
@@ -578,8 +578,8 @@ async function machiFlow(ui) {
     /* E5c. v0.5.4（用户报告：「开启鼠标穿透后右下角的按钮全部消失了」）。
      *
      * 穿透的含义是「每次点击都属于桌面」：捕获窗只在**已上报的热区**里接事件，页面收不到外面那些
-     * pointermove。而 chrome 的空闲淡出靠 `pointermove` 唤醒（2.5 s 无输入 → `opacity:0`）——
-     * 于是进入穿透、等 2.5 s，齿轮淡成 0，唯一能唤醒它的输入又到不了页面：**右上角齿轮永久消失**，
+     * pointermove。而 chrome 的空闲淡出靠 `pointermove` 唤醒（5 s 无输入 → `opacity:0`）——
+     * 于是进入穿透、等 5 s，齿轮淡成 0，唯一能唤醒它的输入又到不了页面：**右上角齿轮永久消失**，
      * 用户只剩两个他多半不知道的热键。
      *
      * 这条断言读的是「穿透期间齿轮仍然可见且不透明」，也就是逃生通道真的还在。
@@ -587,8 +587,8 @@ async function machiFlow(ui) {
     /* E5c. v0.5.4（用户报告：「开启鼠标穿透后右下角的按钮全部消失了」）。
      *
      * 穿透的含义是「每次点击都属于桌面」：捕获窗只在**已上报的热区**里接事件，页面收不到外面那些
-     * pointermove。而 chrome 的空闲淡出靠 `pointermove` 唤醒（2.5 s 无输入 → `opacity:0`）——
-     * 于是进入穿透、等 2.5 s，齿轮淡成 0，唯一能唤醒它的输入又到不了页面：**右上角齿轮永久消失**。
+     * pointermove。而 chrome 的空闲淡出靠 `pointermove` 唤醒（5 s 无输入 → `opacity:0`）——
+     * 于是进入穿透、等 5 s，齿轮淡成 0，唯一能唤醒它的输入又到不了页面：**右上角齿轮永久消失**。
      *
      * ⚠️ 这条**不在真机上跑**：要进入穿透必须先打开透明背景，而本门禁把样式切成 machi / monet
      * 这些**不支持透明**的样式（`setVisualizerMode` 会拒绝），所以在它里面「点透明背景」是空操作

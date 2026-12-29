@@ -547,7 +547,8 @@ config 不会触发重新渲染。所以 `useConfigPublisher` 在模组尚未注
   同时保留 `__SPW_FOLIA_UI__` / `__SPW_FOLIA_SETTINGS_UI__` 兼容名。
 - ⚙ 按钮：`.spw-chrome-btn`（`src/app.css`）固定右上 24/24，40×40 圆钮，
   `rgba(0,0,0,.28)` + `backdrop-filter:blur(12px)` + 1px 白 16% 描边 + 白色 lucide `Settings` 20px；
-  `pointermove/pointerdown/keydown` 重置 2.5s 空闲计时，超时与光标一起淡出，关闭覆盖层后重新出现。
+  `pointermove/pointerdown/wheel/keydown` 重置 5s 空闲计时，超时后整组 chrome（含右下角模组市场入口）
+  一起淡出，关闭覆盖层后重新出现。
 - **指针事件必须显式开启**：注入挂载根 `#spw-settings-ui-root` 是 `pointer-events:none` 的点击穿透层，
   好让关闭状态下的点击落到下面的 Folia 视觉器；所以 ⚙ 必须在 CSS 里显式 `pointer-events:auto`，
   否则 `document.elementFromPoint()` 与真实鼠标命中都会被 Folia 页面元素截走 —— 合成 `.click()` 能过、
@@ -605,4 +606,3 @@ config 不会触发重新渲染。所以 `useConfigPublisher` 在模组尚未注
 - **覆盖层遮住视觉器交互**：打开时 `pointer-events:auto` 覆盖全屏，播放器点击被挡住
   （Folia 自身设置窗口也如此），关闭即恢复。
 - **DSF/视口**：生产全屏两栏成立；窗口化到窄尺寸时 Folia 自身响应式会变单栏，属预期行为，不做特判。
-

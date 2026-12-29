@@ -4,6 +4,7 @@
 package dev.spw.folia
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import com.moriafly.salt.ui.popup.PopupMenuScope
 import com.xuncorp.spw.workshop.api.ActionShortcut
 import com.xuncorp.spw.workshop.api.PluginContext
@@ -68,6 +69,14 @@ class FoliaPlugin(
     private var methodHook: HookHandle? = null
 
     /**
+     * 「更多」菜单之外的第二条入口：SPW 主窗口顶栏的「Folia 模式」按钮
+     * （`afterComposable` 挂在宿主顶栏 caption 按钮的调用点之后，见 [FoliaTopBarEntry]）。
+     *
+     * 与 [methodHook] 完全独立：任一入口定位/注册失败只影响自己，不影响另一个。
+     */
+    private var topBarHook: HookHandle? = null
+
+    /**
      * v0.3.2: the user-editable shortcut that opens/closes the visualizer. Registered through the
      * host's [com.xuncorp.spw.workshop.api.KeyBindingManager], so SPW's own 快捷键 settings own the
      * key combination (in-app by default, global when the user enables it there).
@@ -101,12 +110,25 @@ class FoliaPlugin(
 
 
     /**
-     * v0.4.12: every 配置 page switch (显示播放条 / 显示问题反馈按钮 / 打开过渡动画 / 详细日志) is
-     * read and pushed by this one object. It treats the config FILES as the source of truth and
-     * reloads them, because the host's change callback proved unreliable on a real machine and
-     * `ConfigManager.getConfig()` hands back a cached helper (see [FoliaConfigSync]).
+     * 配置 page switch 「顶栏「Folia 模式」入口」 (`showTopBarEntry`) 的 Compose 镜像。
+     *
+     * [installTopBarHook] 始终注册调用点 hook；[FoliaTopBarEntry] 读这份 state 决定是否发射按钮。
+     * 配置同步在值真正变化时更新它（见 [FoliaConfigSync.onTopBarEntryChanged]），Compose 随即使
+     * 顶栏重组：关 → 按钮消失，开 → 同一颗 hook 把按钮带回来。默认开，与配置声明一致。
      */
-    private val configSync: FoliaConfigSync = FoliaConfigSync(::log) {
+    private val topBarEntryVisible = mutableStateOf(true)
+
+    /**
+     * v0.4.12: every 配置 page switch (显示播放条 / 显示问题反馈按钮 / 打开过渡动画 / 详细日志 /
+     * 保持屏幕唤醒 / 顶栏「Folia 模式」入口) is read and pushed by this one object. It treats the
+     * config FILES as the source of truth and reloads them, because the host's change callback
+     * proved unreliable on a real machine and `ConfigManager.getConfig()` hands back a cached helper
+     * (see [FoliaConfigSync]).
+     */
+    private val configSync: FoliaConfigSync = FoliaConfigSync(
+        log = ::log,
+        onTopBarEntryChanged = { visible -> topBarEntryVisible.value = visible },
+    ) {
         // v0.4.13 (issue: 三个配置开关全部不生效): the spawn-time flags must follow the switch too.
         // v0.4.12 assigned them only once inside registerConfigSync(), so toggling 打开过渡动画 while
         // Folia was not running left `--no-curtain` stale for every later launch — the switch looked
@@ -377,9 +399,11 @@ class FoliaPlugin(
         val version = pluginContext.spwVersion
         if (HostTargets.quickLoad(dir, version, ::log)) {
             installHook()
+            if (HostTargets.topBar != null) installTopBarHook()
+            else log("host top bar target unavailable on $version; Folia 模式 top-bar entry will be missing")
             return
         }
-        log("host build $version matched no known profile; indexing the host bytecode in the background")
+        log("host build $version: targets not fully cached; resolving host bytecode in the background")
         // The host class locates its own code source, which is more reliable than `java.class.path`
         // (a single polyglot `ffmpeg-x64.dll` on shipped builds). Read lazily inside the worker so a
         // missing or odd WorkshopApi instance can never break `start()`.
@@ -391,12 +415,26 @@ class FoliaPlugin(
             val target = HostTargets.deepResolve(dir, version, hostClass, ::log)
             if (target == null) {
                 log("WARNING: could not locate the 更多 flyout in ${pluginContext.spwVersion}; the Folia menu item will be missing")
+            } else {
+                for (attempt in 1..HOOK_RETRY_COUNT) {
+                    if (installHook()) break
+                    Thread.sleep(HOOK_RETRY_DELAY_MS)
+                    log("hook retry $attempt/${HOOK_RETRY_COUNT} after registration failure")
+                }
+            }
+            val topBar = HostTargets.topBar
+            if (topBar == null) {
+                if (configSync.showTopBarEntry) {
+                    log("WARNING: could not locate the top bar caption entry in ${pluginContext.spwVersion}; the Folia 模式 top-bar entry will be missing")
+                } else {
+                    log("host top bar target unavailable on ${pluginContext.spwVersion}; Folia 模式 entry is switched off in config")
+                }
                 return@Thread
             }
             for (attempt in 1..HOOK_RETRY_COUNT) {
-                if (installHook()) return@Thread
+                if (installTopBarHook()) return@Thread
                 Thread.sleep(HOOK_RETRY_DELAY_MS)
-                log("hook retry $attempt/${HOOK_RETRY_COUNT} after registration failure")
+                log("top bar hook retry $attempt/${HOOK_RETRY_COUNT} after registration failure")
             }
         }, "spw-folia-target-resolve")
         worker.isDaemon = true
@@ -419,6 +457,8 @@ class FoliaPlugin(
         runCatching { modActions.shutdownNow() }.onFailure { log("mod worker stop failed: $it") }
         runCatching { methodHook?.unhook() }.onFailure { log("unhook failed: $it") }
         methodHook = null
+        runCatching { topBarHook?.unhook() }.onFailure { log("top bar unhook failed: $it") }
+        topBarHook = null
         runCatching { trayMenu.uninstall() }.onFailure { log("tray unhook failed: $it") }
         runCatching { bridge.stop() }.onFailure { log("bridge stop failed: $it") }
         // issue #23（第二轮）：市场窗口是**独立的进程**，插件停/重载时必须一起收掉，否则它会带着
@@ -533,6 +573,53 @@ class FoliaPlugin(
         }.onFailure {
             log("hookMethod FAILED: ${it::class.java.name}: ${it.message}")
             toast("spw-folia: hook failed (${it.message})", WorkshopApi.Ui.ToastType.Error)
+        }
+        return result.isSuccess
+    }
+
+    /**
+     * 在 SPW 主窗口顶栏插入「Folia 模式」入口。
+     *
+     * 与 `更多` 菜单的 `hookMethod` 不同，这里用 Workshop 的 Compose 调用点 hook：
+     * `afterComposable(目标方法, 调用方类, parameterTypes = 空)` 会在宿主顶栏 caption 按钮渲染之后
+     * 追加一颗 [FoliaTopBarEntry]，样式完全复用宿主自己的 `captionControl`（见 [FoliaTopBarEntry]）。
+     * 做法与 SPW-Lyrics 的 `HostUiHooks` / `HostUiBridge.Entry()` 相同。
+     *
+     * hook 无条件注册（只要顶栏目标可用），是否发射按钮由配置开关 `showTopBarEntry` 通过
+     * [topBarEntryVisible] 决定：这样开关是热的（无需重启或重装 hook），关闭时 [FoliaTopBarEntry]
+     * 在读取 state 后立刻返回，不会在顶栏留下空位。
+     *
+     * 失败只记日志、不弹 toast：顶栏入口是锦上添花，菜单 / 托盘 / 快捷键仍然可用。
+     */
+    private fun installTopBarHook(): Boolean {
+        val target = HostTargets.topBar
+        if (target == null) {
+            log("installTopBarHook: no host top bar target resolved yet")
+            return false
+        }
+        val result = runCatching {
+            WorkshopApi.hookRegistrar.afterComposable(
+                target.captionClass,
+                target.captionMethod,
+                target.captionCaller,
+                parameterTypes = emptyList(),
+            ) {
+                FoliaTopBarEntry(
+                    target = target,
+                    visible = topBarEntryVisible,
+                    onError = { message -> log("top bar: $message") },
+                    onClick = {
+                        log("Folia top bar entry clicked")
+                        openFolia()
+                    },
+                )
+            }
+        }
+        result.onSuccess {
+            topBarHook = it
+            log("afterComposable installed: top bar entry ${target.summary} (visible=${topBarEntryVisible.value}, $it)")
+        }.onFailure {
+            log("top bar hook FAILED: ${it::class.java.name}: ${it.message}")
         }
         return result.isSuccess
     }
@@ -1386,7 +1473,7 @@ class FoliaPlugin(
     companion object {
         /** Shown in the helper handshake until [start] forwards the real host version. */
         const val SPW_VERSION = "1.19.0"
-        const val PLUGIN_VERSION = "0.6.2"
+        const val PLUGIN_VERSION = "0.6.3"
 
         /** How long the start-up watcher waits for PF4J to instantiate the playback extension. */
         private const val EXTENSION_WATCH_MS = 20_000L
@@ -1752,4 +1839,3 @@ class FoliaPlugin(
         }
     }
 }
-

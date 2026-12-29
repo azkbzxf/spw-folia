@@ -51,8 +51,8 @@ chrome（齿轮、返回、播放条、右下菜单、诊断面板）和设置�
   （默认关）。
 - **右下圆钮**（`right: 32px; bottom: 56px`，`data-spw-chrome="player-background"`）：打开播放页菜单（透明背景、
   鼠标穿透、显示播放条）。
-- **淡出**：指针/按键静止 2.5s 后 chrome 按 `data-visible` 淡出（`pointermove` / `pointerdown` / `keydown` 都会重置
-  计时），窗口级游标隐藏由宿主在 2.5s 空闲后做（`HostForm.CursorIdleMs`）。播放页透明时 chrome **常驻**
+- **淡出**：鼠标/键盘静止 5s 后 chrome 按 `data-visible` 淡出（`pointermove` / `pointerdown` / `wheel` / `keydown`
+  都会重置计时），窗口级游标隐藏由宿主在 2.5s 空闲后做（`HostForm.CursorIdleMs`）。播放页透明时 chrome **常驻**
   （`chromeAlwaysOn = transparentPlayerBackground`）；右下菜单展开期间它自己的按钮常显，其余 chrome 照常淡出；
   设置窗口打开时 chrome 全部隐藏（`!open`）。
 - **键盘与鼠标**（`Shim.js`）：
@@ -113,7 +113,7 @@ chrome（齿轮、返回、播放条、右下菜单、诊断面板）和设置�
 | 上游能力 | 状态 |
 |---|---|
 | 底部浮动控制胶囊（`FloatingPlayerControls`）、右侧 360px 面板（`PanelShell`）、`PanelHandle` | 不复刻；用插件自己的播放条与右下菜单 |
-| chrome 三档可见性（`player_chrome_visibility_mode`）、`KeyH` 循环 | 不复刻；固定「2.5s 淡出 + 菜单/设置时常驻」 |
+| chrome 三档可见性（`player_chrome_visibility_mode`）、`KeyH` 循环 | 不复刻；固定「5s 淡出 + 菜单/设置时常驻」 |
 | 样式壳的左上 120×120 返回热区、右下 120×120 面板引导热区 | 上游代码在，但插件不传 `onBack`/`alwaysShowBackButton`，所以不出现 |
 | 视频层（`VideoLayer`）、`FoliumStageLayerSlot` 舞台层 | 只在主界面生效（`isMainAppSurface`），OBS surface 下不画 |
 | 首页墙/Lattice、窗口原生模糊、播放页透明以外的 Electron 窗口行为 | 不在范围 |

@@ -216,6 +216,26 @@ internal object HostTargets {
     @Volatile
     private var loadedFor: String? = null
 
+    /**
+     * SPW 主窗口顶栏的「Folia 模式」插入点（[HostTopBarDiscovery] 的结果）。
+     *
+     * 与 [menu] 分开保存：顶栏入口是独立能力，定位失败只让它缺席，绝不影响「更多」菜单 / 托盘 /
+     * 快捷键。与菜单共享同一次 [HostBytecodeIndex] 索引（一次启动只解析一遍宿主字节码）。
+     */
+    @Volatile
+    var topBar: HostTopBarDiscovery.TopBarTarget? = null
+        private set
+
+    /**
+     * 本宿主版本是否**已经尝试过**顶栏入口的结构发现。
+     *
+     * 旧宿主（结构不匹配）上 discover 会失败并永久返回 null；如果没有这个标记，quickLoad
+     * 每次都因为 topBar 为空而返回 false，deepResolve 就会在每次启动重复索引 110 MB 宿主字节码。
+     * 写缓存时该标记总被写为 true，旧版本缓存（没有这个字段）读出来是 false，因此升级后只会补扫一次。
+     */
+    @Volatile
+    private var topBarChecked: Boolean = false
+
     private val lock = Any()
 
     /** Scan diagnostics, appended to the plugin log when resolution fails. */
@@ -235,9 +255,13 @@ internal object HostTargets {
      */
     fun quickLoad(pluginDir: File?, spwVersion: String, log: (String) -> Unit): Boolean {
         synchronized(lock) {
-            if (menu != null && loadedFor == spwVersion) return true
-            loadedFor = spwVersion
-            menu = null
+            if (loadedFor == spwVersion && menu != null && (topBar != null || topBarChecked)) return true
+            if (loadedFor != spwVersion) {
+                loadedFor = spwVersion
+                menu = null
+                topBar = null
+                topBarChecked = false
+            }
 
             // The palette is independent of the menu target: a known 1.19.x palette profile stays
             // valid even when no menu profile matches, and without it the item merely falls back to
@@ -250,12 +274,24 @@ internal object HostTargets {
             if (cached != null && validateMenu(cached.menu)) {
                 menu = cached.menu
                 cached.palette?.takeIf { validatePalette(it) }?.let { palette = it }
+                val cachedTopBarRaw = cached.topBar
+                val cachedTopBar = cachedTopBarRaw?.takeIf { validateTopBar(it) }
+                topBar = cachedTopBar
+                // A cached target that no longer passes reflection validation must trigger a rescan
+                // (topBarChecked=false); only "checked and found nothing" stays checked.
+                topBarChecked = cachedTopBar != null ||
+                    (cached.topBarChecked && cachedTopBarRaw == null)
                 log("host menu ${cached.menu.origin}: ${cached.menu.menuClass}.${cached.menu.addItemsMethod}(${cached.menu.shortSignature})")
                 palette?.let { log("host palette ${it.origin}: ${it.paletteClass}.${it.colorMethod}()") }
-                return true
+                cachedTopBar?.let { log("host top bar ${it.origin}: ${it.summary}") }
+                // 菜单已经可用；旧缓存没有检查过顶栏时返回 false，让后台 worker 用同一次索引补扫
+                // 顶栏并把结果写回缓存（菜单 hook 由 worker 安装，仅首次升级多等一次索引）。
+                return cachedTopBar != null || topBarChecked
             }
             if (cached != null) {
                 log("cached host menu target for $spwVersion no longer validates; re-resolving")
+                topBar = null
+                topBarChecked = false
             }
 
             val profile = PROFILES.firstOrNull { validateMenu(it) }
@@ -263,8 +299,9 @@ internal object HostTargets {
                 menu = profile
                 log("host menu ${profile.origin}: ${profile.menuClass}.${profile.addItemsMethod}(${profile.shortSignature})")
                 palette?.let { log("host palette ${it.origin}: ${it.paletteClass}.${it.colorMethod}()") }
-                writeCache(pluginDir, spwVersion, profile, palette, null)
-                return true
+                // 内置 profile 只覆盖菜单/调色板；顶栏入口只能靠结构发现。返回 false 让后台 worker
+                // 补跑一次 deepResolve（里面会复用同一个索引尝试顶栏），结果写入缓存。
+                return false
             }
             return false
         }
@@ -292,14 +329,24 @@ internal object HostTargets {
         log: (String) -> Unit,
     ): MenuTarget? {
         synchronized(lock) {
-            menu?.let { return it }
+            if (menu != null && (topBar != null || topBarChecked)) return menu
+            val existingMenu = menu
 
             structuralResolve(hostClass, log)?.let { resolved ->
                 menu = resolved.menu
                 resolved.palette?.let { palette = it }
+                topBar = resolved.topBar?.takeIf { validateTopBar(it) }
+                topBarChecked = true
                 lastDiagnostics = resolved.diagnostics
-                writeCache(pluginDir, spwVersion, resolved.menu, palette, resolved.report)
+                writeCache(pluginDir, spwVersion, resolved.menu, palette, resolved.report, resolved.topBar)
                 return resolved.menu
+            }
+            if (existingMenu != null) {
+                // 菜单来自缓存/内置 profile 且已通过反射校验；这次只是为顶栏补扫，结构发现失败
+                // 不推翻已经可用的菜单。
+                topBarChecked = true
+                writeCache(pluginDir, spwVersion, existingMenu, palette, null, null)
+                return existingMenu
             }
 
             val started = System.currentTimeMillis()
@@ -318,12 +365,14 @@ internal object HostTargets {
                 return null
             }
             menu = scanned
+            topBar = null
+            topBarChecked = true
             if (scanned.popupDismiss == null) {
                 log("host scan: flyout dismiss unresolved; the popup may stay open behind the Folia window")
             }
             log("host menu scan: ${scanned.menuClass}.${scanned.addItemsMethod}(${scanned.shortSignature}) " +
                 "scope=${scanned.scopeClass}.${scanned.scopeBridge} (${took}ms)")
-            writeCache(pluginDir, spwVersion, scanned, palette, null)
+            writeCache(pluginDir, spwVersion, scanned, palette, null, null)
             return scanned
         }
     }
@@ -340,6 +389,7 @@ internal object HostTargets {
         val palette: PaletteTarget?,
         val report: StructuralReport,
         val diagnostics: String,
+        val topBar: HostTopBarDiscovery.TopBarTarget?,
     )
 
     private class StructuralReport(
@@ -425,6 +475,19 @@ internal object HostTargets {
             log("host structural palette unresolved; the Folia item falls back to its constant colour")
         }
 
+        // 顶栏「Folia 模式」入口：与菜单共享这一次索引。结构不匹配（旧宿主 / 宿主改版）只让
+        // 该入口缺席并记一行日志，绝不连累已经定位成功的菜单。
+        val topBarTarget = runCatching { HostTopBarDiscovery.discover(index) }.getOrElse { failure ->
+            log("host top bar discovery unresolved for $label: ${failure.message ?: failure::class.java.name}")
+            null
+        }?.takeIf { validateTopBar(it) }
+        topBarTarget?.let {
+            log(
+                "host top bar structural: ${it.captionClass}.${it.captionMethod}() @ ${it.captionCaller} " +
+                    "control=${it.captionControlClass}.${it.captionControlMethod}"
+            )
+        }
+
         // Cross-check against the built-in profile: on a known build both paths must agree exactly,
         // and on a new build the profile simply no longer validates (so there is nothing to compare).
         val baseline = PROFILES.firstOrNull { validateMenu(it) }
@@ -464,7 +527,7 @@ internal object HostTargets {
         val report = StructuralReport(indexMs, bodies, discovery.candidateCounts, discovery.diagnostics)
         val diagnostics = "structural(indexMs=$indexMs bodies=$bodies candidates=[$counts]) " +
             discovery.diagnostics.joinToString("; ")
-        return Structural(menu, paletteTarget, report, diagnostics)
+        return Structural(menu, paletteTarget, report, diagnostics, topBarTarget)
     }
 
     /** `HostMenuDiscovery.MenuTarget` → this file's target, tagging the origin and indices. */
@@ -546,6 +609,10 @@ internal object HostTargets {
                     it.returnType == Long::class.javaPrimitiveType
             }
     }.getOrDefault(false)
+
+    /** 顶栏入口缓存/发现结果的反射护栏；失败只意味着「不注册这个入口」。 */
+    private fun validateTopBar(target: HostTopBarDiscovery.TopBarTarget): Boolean =
+        HostTopBarDiscovery.validate(target)
 
     // ---------------------------------------------------------------- the scan ----
 
@@ -918,8 +985,17 @@ internal object HostTargets {
      */
     private const val PALETTE_KEY = "paletteTarget"
 
-    /** A cache hit: the target plus the palette the resolving layer paired with it (may be null). */
-    private class Cached(val menu: MenuTarget, val palette: PaletteTarget?)
+    /**
+     * A cache hit: the menu target, the palette the resolving layer paired with it, and the top-bar
+     * entry. [topBarChecked] records that a build which already ran the top-bar discovery wrote
+     * this file — its absence in an older cache is what triggers the one-off backfill scan.
+     */
+    private class Cached(
+        val menu: MenuTarget,
+        val palette: PaletteTarget?,
+        val topBar: HostTopBarDiscovery.TopBarTarget?,
+        val topBarChecked: Boolean,
+    )
 
     /**
      * Reads `host-targets.json`. Both halves are returned as-is: the caller validates them by
@@ -971,8 +1047,33 @@ internal object HostTargets {
                     origin = Json.stringField(paletteJson, "origin") ?: "cache",
                 )
             }
-            Cached(menuTarget, paletteTarget)
+            val topBarTarget = topBarField(text)?.let { barJson ->
+                val captionClass = Json.stringField(barJson, "captionClass") ?: return@let null
+                val captionMethod = Json.stringField(barJson, "captionMethod") ?: return@let null
+                val captionCaller = Json.stringField(barJson, "captionCaller") ?: return@let null
+                val controlClass = Json.stringField(barJson, "controlClass") ?: return@let null
+                val controlMethod = Json.stringField(barJson, "controlMethod") ?: return@let null
+                HostTopBarDiscovery.TopBarTarget(
+                    captionClass = captionClass,
+                    captionMethod = captionMethod,
+                    captionCaller = captionCaller,
+                    captionControlClass = controlClass,
+                    captionControlMethod = controlMethod,
+                    origin = Json.stringField(barJson, "origin") ?: "cache",
+                )
+            }
+            val topBarChecked = Json.rawField(text, "topBarChecked")?.trim() == "true"
+            Cached(menuTarget, paletteTarget, topBarTarget, topBarChecked)
         }.getOrNull()
+    }
+
+    /**
+     * Locates the top-bar object in the cache text. Missing / null / non-object values all mean
+     * "not cached" (older cache files, or a build where the structural discovery found no entry).
+     */
+    private fun topBarField(text: String): String? {
+        val raw = Json.rawField(text, "topBarTarget") ?: return null
+        return raw.takeIf { it.trimStart().startsWith("{") }
     }
 
     /**
@@ -1003,6 +1104,7 @@ internal object HostTargets {
         menu: MenuTarget,
         palette: PaletteTarget?,
         report: StructuralReport?,
+        topBar: HostTopBarDiscovery.TopBarTarget?,
     ) {
         val dir = pluginDir ?: return
         runCatching {
@@ -1021,6 +1123,14 @@ internal object HostTargets {
                 "\"structural\":{\"indexMs\":${numbers.indexMs},\"bodies\":${numbers.bodies}," +
                     "\"candidateCounts\":{$counts},\"diagnostics\":[$lines]},"
             } ?: ""
+            val topBarJson = topBar?.let {
+                "{\"captionClass\":${Json.str(it.captionClass)}," +
+                    "\"captionMethod\":${Json.str(it.captionMethod)}," +
+                    "\"captionCaller\":${Json.str(it.captionCaller)}," +
+                    "\"controlClass\":${Json.str(it.captionControlClass)}," +
+                    "\"controlMethod\":${Json.str(it.captionControlMethod)}," +
+                    "\"origin\":${Json.str(it.origin)}}"
+            } ?: "null"
             val text = "{\"spwVersion\":${Json.str(spwVersion)}," +
                 "\"menu\":{\"class\":${Json.str(menu.menuClass)}," +
                 "\"method\":${Json.str(menu.addItemsMethod)},\"params\":[$params]," +
@@ -1028,7 +1138,8 @@ internal object HostTargets {
                 "\"popup\":${Json.str(menu.popupStateClass)},\"dismiss\":${Json.str(menu.popupDismiss)}," +
                 "\"scopeParameter\":${menu.scopeParameter},\"popupParameter\":${menu.popupParameter}," +
                 "\"label\":${Json.str(menu.labelMethod)},\"origin\":${Json.str(menu.origin)}}," +
-                "$reportJson\"$PALETTE_KEY\":$paletteJson}"
+                "$reportJson\"$PALETTE_KEY\":$paletteJson," +
+                "\"topBarChecked\":true,\"topBarTarget\":$topBarJson}"
             File(dir, CACHE_FILE).writeText(text, Charsets.UTF_8)
         }
     }
@@ -1038,6 +1149,8 @@ internal object HostTargets {
         synchronized(lock) {
             menu = null
             palette = null
+            topBar = null
+            topBarChecked = false
             loadedFor = null
             lastDiagnostics = ""
         }

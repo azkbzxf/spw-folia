@@ -64,10 +64,21 @@ Salt Player for Windows 1.19.x (JVM/Compose)  ── spawn ──▶  spw-folia-
 ## 4. 入口 / 出口
 
 - 更多 菜单 → **Folia** 条目 → 启动辅助进程 → 约 1 秒内进入全屏。
+- SPW 主窗口顶栏 → **Folia 模式** 按钮（块状 F 图标，位于 SPW-Lyrics 顶栏入口旁边）→ 同一个启动链路。
+  实现与 SPW-Lyrics 一致：`HostTopBarDiscovery` 在宿主字节码索引里找到顶栏 caption 按钮的调用点
+  （`captionEntry` / `captionControl` / `caller`），`FoliaPlugin.installTopBarHook` 用
+  `afterComposable` 追加 `FoliaTopBarEntry`，按钮本体复用宿主 `captionControl`，图标用 Compose
+  Canvas 画 20dp 单色块状 F（只借 Folia 图标的形状，不搬黑底应用图标）。定位结果与菜单目标写入同一份
+  `host-targets.json` 缓存，共用同一次字节码索引；定位失败只让顶栏入口缺席，不影响菜单 / 托盘 / 快捷键。
+  入口默认开启，可在配置页「顶栏「Folia 模式」入口」关闭（`showTopBarEntry`，默认 `true`）。切换即时
+  生效，无需重启：hook 始终注册，由 `FoliaTopBarEntry` 读取的 Compose 可见性 state 决定是否发射按钮
+  （关闭时直接返回，不占顶栏位置）；`FoliaConfigSync` 在值真正变化时推进这份 state。
 - 全屏内容 = Folia 视觉器本身（等同 Folia 的播放页视图），外加我们自己的最小 chrome：
   右上角 **设置齿轮**（打开「歌词样式」面板）、左上角 **返回/关闭**、右下角 **播放页设置按钮**
-  （点开一个面板，包含「播放页透明背景」「鼠标穿透」「显示播放条」）。
-  鼠标静止后光标与 chrome 一起淡出，**ESC** 先关设置面板、没有面板时关窗口。
+  （点开一个面板，包含「播放页透明背景」「鼠标穿透」「显示播放条」），以及胶囊左端的模组市场入口。
+  鼠标移动 / 按下 / 滚轮或任意按键都会重置 5 秒空闲计时；超时后整组 chrome 淡出（`data-visible=false`、
+  `opacity:0`、不可点击）。宿主光标仍在静止 2.5 秒后隐藏。透明背景 / 鼠标穿透模式下 chrome 常驻。
+  **ESC** 先关设置面板、没有面板时关窗口。
 - 首次运行（没有保存过设置）直接打开设置面板，让样式界面立刻可见；之后记住上次的面板状态。
   会话已存在时再点菜单项 → 不开第二个窗口，把已有窗口置前。
 - 关闭 → 宿主发 `closed`，插件停止 state 喂送，等进程退出（2s 后强杀），下次可干净重开。
@@ -83,8 +94,8 @@ Salt Player for Windows 1.19.x (JVM/Compose)  ── spawn ──▶  spw-folia-
   `native/`（`spw-folia-host.exe`、WebView2Loader.dll）、`licenses/`（Folia AGPL-3.0 + NOTICE + 第三方许可）。
 - 宿主**原地**运行（不解包；`%APPDATA%` 可写）；WebView2 用户数据在 `%LOCALAPPDATA%\spw-folia\webview`。
 - 完整打包流水线与发布检查表见 [`docs/release.md`](release.md)。
-- 本地测试循环：解包 `.spmod` → `%APPDATA%\Salt Player for Windows\workshop\plugins\` 下的版本目录，
-  `enabled.txt` 追加 `dev.spw.folia`，`permissions.json` 预授权，重启 SPW，看 `spw-folia.log`。
+- 本地测试循环：解包 `.spmod` → 安装目录（Steam 订阅或 `%APPDATA%\Salt Player for Windows\workshop\plugins\`）的
+  `plugin/classes` 与 `web/settings`，重启 SPW，看 `spw-folia.log`。
 - 版本守卫：hook 目标在运行时由 `HostTargets` 解析 —— 缓存 → 已知 profile（回归基准/快速路径）→
   宿主字节码结构发现 → 旧 classpath 扫描，每一层结果都要过反射校验
   （[`docs/hook-target.md`](hook-target.md)）。低于 `HostTargets.Version.MIN_SUPPORTED`（1.19.0）

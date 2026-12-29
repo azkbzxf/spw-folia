@@ -150,10 +150,14 @@ internal object FoliaDiagnostics {
      * issue #22 item 3: `keepScreenAwake` is listed. Omitting it does not fail silently — this check
      * would report FAIL 「声明里有代码没读的开关」 the moment a user pressed 「出现问题」, because the
      * comparison is two-directional.
+     *
+     * `showTopBarEntry` (顶栏「Folia 模式」入口) is listed too: it is a 配置 page switch read by
+     * [FoliaConfigSync] and applied to the top-bar entry's Compose visibility state.
      */
     private val KNOWN_CONFIG_SWITCHES = setOf(
         "transitionAnimation",
         "showProblemButton",
+        "showTopBarEntry",
         "previewAnimation",
         "keepScreenAwake",
         "verboseLog",

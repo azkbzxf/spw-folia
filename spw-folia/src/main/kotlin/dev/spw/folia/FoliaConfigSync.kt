@@ -46,6 +46,13 @@ internal class FoliaConfigSync(
      * real users. Tests inject a resolver over a temp directory instead.
      */
     private val files: ConfigFileResolver? = null,
+    /**
+     * Called whenever the 配置 page switch `showTopBarEntry` really changes (and once on the first
+     * sync if the stored value differs from the compiled-in default). The plugin owns the Compose
+     * state that decides whether the hooked top-bar entry emits anything, so it needs this push;
+     * unlike the other switches there is no settings-tree member to carry it to the page.
+     */
+    private val onTopBarEntryChanged: (Boolean) -> Unit = {},
     /** Publishes the current settings tree to the page; no-op when no window is running. */
     private val pushTree: () -> Unit,
 ) {
@@ -68,6 +75,19 @@ internal class FoliaConfigSync(
 
     @Volatile
     var showProblemButton: Boolean = DEFAULT_SHOW_PROBLEM_BUTTON
+        private set
+
+    /**
+     * 配置 page switch 「顶栏「Folia 模式」入口」.
+     *
+     * Plugin-owned and **not** injected into the page's settings tree: the setting only decides
+     * whether the already-registered top-bar call-site hook ([FoliaTopBarEntry]) emits a button,
+     * so no page code consumes it. Default **on** — the entry is part of the default experience and
+     * users who do not want it can switch it off in 配置 → 播放页. [onTopBarEntryChanged] lets the
+     * plugin update its Compose state immediately; a SPW restart is not required.
+     */
+    @Volatile
+    var showTopBarEntry: Boolean = DEFAULT_SHOW_TOP_BAR_ENTRY
         private set
 
     /**
@@ -308,6 +328,15 @@ internal class FoliaConfigSync(
                 log("config $SHOW_PROBLEM_BUTTON_KEY=$value (problem button ${if (value) "shown" else "hidden"})")
             }
         }
+        readBoolean(playerText, SHOW_TOP_BAR_ENTRY_KEY)?.let { value ->
+            if (value != showTopBarEntry) {
+                showTopBarEntry = value
+                changed = true
+                log("config $SHOW_TOP_BAR_ENTRY_KEY=$value (top bar Folia entry ${if (value) "shown" else "hidden"})")
+                runCatching { onTopBarEntryChanged(value) }
+                    .onFailure { log("top bar visibility notify failed: ${it::class.java.name}: ${it.message}") }
+            }
+        }
         readBoolean(playerText, PREVIEW_ANIMATION_KEY)?.let { value ->
             if (value != previewAnimation) {
                 previewAnimation = value
@@ -366,6 +395,7 @@ internal class FoliaConfigSync(
             log(
                 "config sync ($reason): first sync " +
                     "(showPlaybackBarLegacy=$showPlaybackBar showProblemButton=$showProblemButton " +
+                    "showTopBarEntry=$showTopBarEntry (default $DEFAULT_SHOW_TOP_BAR_ENTRY when the key is absent) " +
                     "previewAnimation=$previewAnimation keepScreenAwake=$keepScreenAwake " +
                     "(default $DEFAULT_KEEP_SCREEN_AWAKE when the key is absent) " +
                     "transitionAnimation=$transitionAnimation " +
@@ -484,6 +514,14 @@ internal class FoliaConfigSync(
         const val SHOW_PLAYBACK_BAR_LEGACY_KEY = "showPlaybackBarLegacy"
 
         const val SHOW_PROBLEM_BUTTON_KEY = "showProblemButton"
+
+        /**
+         * 配置 page switch 「顶栏「Folia 模式」入口」. Plugin-owned; decides whether
+         * [FoliaTopBarEntry] emits a button. Default on; never injected into the settings tree.
+         */
+        const val SHOW_TOP_BAR_ENTRY_KEY = "showTopBarEntry"
+        const val DEFAULT_SHOW_TOP_BAR_ENTRY = true
+
         const val PREVIEW_ANIMATION_KEY = "previewAnimation"
 
         /**

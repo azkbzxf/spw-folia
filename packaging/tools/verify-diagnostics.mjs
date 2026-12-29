@@ -277,9 +277,12 @@ async function main() {
     // by the plugin and injected into the settings tree for the C# host to consume
     // (`JsonUtil.ExtractRawValue(settingsRaw, "keepScreenAwake")`). Default true on purpose: after
     // upgrading, the screen simply stops sleeping, which is what the issue asked for.
+    // 「顶栏「Folia 模式」入口」 (`showTopBarEntry`) JOINED this list as well: a 配置 page switch,
+    // default true, plugin-owned (it drives the top-bar entry's Compose visibility state and is not
+    // injected into the settings tree).
     assert('C1 the 配置 page declares every known switch',
         declaredKeys.join(',') ===
-            'keepScreenAwake,previewAnimation,showProblemButton,transitionAnimation,verboseLog',
+            'keepScreenAwake,previewAnimation,showProblemButton,showTopBarEntry,transitionAnimation,verboseLog',
         declaredKeys.join(','));
     assert('C2 显示问题反馈按钮 defaults to off',
         (declaredSwitches.find((s) => s.key === 'showProblemButton') || {}).def === false,

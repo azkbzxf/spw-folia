@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="95" height="20" viewBox="0 0 95 20" role="img" aria-label="模组（Beta）">
+  <title>模组（Beta）</title>
+  <rect width="95" height="20" rx="5" fill="#9A4A1F"/>
+  <path transform="translate(6 4) scale(0.75)" d="M2 5l6-3 6 3v6l-6 3-6-3ZM2 5l6 3 6-3M8 8v6" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="21" y="14" textLength="68" lengthAdjust="spacingAndGlyphs" fill="white" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="11" font-weight="600">模组（Beta）</text>
+</svg>

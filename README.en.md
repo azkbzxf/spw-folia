@@ -1,226 +1,133 @@
-# spw-folia — Folia lyric visualizer for Salt Player for Windows
+<p align="center">
+  <img src="docs/images/spw-folia-logo.svg" width="160" height="160" alt="spw-folia icon">
+</p>
 
-Brings the [Folia](https://github.com/chthollyphile/folia-major) lyric visualizer into **Salt Player
-for Windows (SPW)**: the `Folia` entry in the mini player's **More** menu opens a borderless
-fullscreen mode where 18 lyric styles render live against whatever SPW is playing — and the lyrics
-can also be floated straight over your desktop.
+<h1 align="center">spw-folia</h1>
 
-[![Release](https://img.shields.io/github/v/release/azkbzxf/spw-folia)](https://github.com/azkbzxf/spw-folia/releases)
-[![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)](#compatibility)
+<p align="center">
+  Bring <a href="https://github.com/chthollyphile/folia-major">Folia</a>'s lyric visualizer into <a href="https://github.com/Moriafly/SPW">Salt Player for Windows (SPW)</a>.
+</p>
 
-[中文](README.md) | **English**
+<p align="center"><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3825012802"><img src="docs/badges/workshop.svg" alt="Steam Workshop"></a> <a href="https://github.com/azkbzxf/spw-folia/releases/latest"><img src="docs/badges/release.svg" alt="v0.6.3"></a> <img src="docs/badges/spw-121.svg" alt="SPW 1.21.0"> <img src="docs/badges/windows-x64.svg" alt="Windows 10/11 x64"> <a href="https://github.com/chthollyphile/folia-major"><img src="docs/badges/folia.svg" alt="Folia 0.8.2"></a> <a href="#screenshots"><img src="docs/badges/styles.svg" alt="18 lyric styles"></a> <a href="docs/mods.md"><img src="docs/badges/mods.svg" alt="Mods (beta)"></a> <a href="#documentation-and-help"><img src="docs/badges/guide.svg" alt="Documentation"></a> <a href="https://github.com/azkbzxf/spw-folia/issues"><img src="docs/badges/issues.svg" alt="Issues"></a> <a href="LICENSE"><img src="docs/badges/agpl.svg" alt="AGPL-3.0"></a></p>
 
-<p align="center"><img src="docs/images/style-lumiere.jpg" width="92%" alt="The lumiere style: golden stardust and glowing lyrics"></p>
+<p align="center"><sub><a href="README.md">中文</a> | <strong>English</strong></sub></p>
 
-## What the plugin does
+Open the plugin, play a song, and Folia takes over the screen in a borderless fullscreen window: 18 lyric styles render the current SPW track character by character, with a live-preview settings page, transparent desktop overlay, global shortcuts, and community lyric animations from the mod market.
 
-- **18 lyric styles, one click away** — Sonnet · Tempera · Lumiere · Hanabi · Machi · Nebbia ·
-  Metaphor · Classic · Cadenza · Partita · Fume · Tilt · Claddagh · Monet · Pendolo · Cappella ·
-  Diorama · Still. Each one is Folia's original look: transitions, glow, per-character timing and animated
-  backgrounds. Check several of them into a random pool and each song gets a different style
-  (no repeats back to back); the dice button on the playback bar rerolls on the spot.
-- **In sync with the music** — per-character lyrics, translation subtitles, play / pause / seek /
-  speed all follow the player, and the visuals react to the music.
-- **A playback bar you can actually use** — play / pause, previous / next, drag to seek,
-  shuffle / repeat, plus a queue panel you can click to jump around. You can also **click the
-  picture itself**: the middle pauses, the left and right thirds step through the queue.
-  That layer never gets in the picture's own way — 「町景」 still rotates when you drag it, zooms
-  with the wheel and pans on right-drag, so a drag stays a drag and a click stays a click.
-- **What you see in settings is what you get** — the "Lyric style" window shows the player page
-  itself on the left (real song, real lyrics, real background), so every slider reflects live.
-- **Custom fonts and subtitles** — import a font pack (`.ttf` / `.otf` / `.woff` / `.woff2`, up to
-  50 MB each) or pick from system fonts; weight, size, overall opacity, subtitle style and
-  background, upcoming-lyric blur and more are all adjustable. **Text colour** has its own
-  light / dark / follow-system choice, plus a separate one for the transparent window (both default
-  to follow-system, i.e. unchanged behaviour).
-- **Colours follow the cover art** — theme, background and accent colours derive from the current
-  track's cover and change as the song changes.
-- **Picture quality on your terms** — the **Global rendering** group at the top of the lyric-style
-  settings sets the lyric canvas resolution (`0.5×`–`2×`) and anti-aliasing for every style that
-  follows it; a single style can still override both in its own **Rendering** group.
-- **Float the lyrics over your desktop** — the button panel at the bottom right of the player page
-  turns on **transparent playback page**: the window becomes genuinely transparent and leaves only
-  lyrics and effects over the desktop or other windows, ideal for streaming or OBS overlays. The row
-  below, **mouse passthrough**, lets you keep working while the lyrics stay on screen.
-- **No screensaver while it plays** — 模组管理 → 配置 → 播放页 → **Keep screen awake** (on by
-  default) blocks the screensaver and display sleep while the player page is open, so the lyrics are
-  never covered; turn it off to go back to the system's own power policy.
-- **Shortcuts to get back** — SPW's shortcut manager offers two re-bindable actions, `Toggle
-  transparent playback page` (default **Ctrl+Alt+G**) and `Toggle transparent playback page + mouse
-  passthrough` (default **Ctrl+Alt+Shift+G**). **Ctrl+Alt+B** restores opacity from the
-  transparent state.
-- **More than one way in** — open / close from the mini player's **More → Folia**, or by
-  right-clicking the tray icon after minimising. Multi-monitor aware; **Alt + left-click** drags the
-  window across screens.
-- **Diagnose it yourself when something is wrong** — **Mods → Config → Support & feedback → Report
-  a problem** (the life-buoy button at the top right of the player page does the same) checks the
-  runtime environment item by item and names whatever is missing; when everything is present it
-  opens a pre-filled feedback page and selects the log file in Explorer. See
-  [troubleshooting](docs/runtime-requirements.md).
-- **Style thumbnails are not redrawn every time** — the 18 tiles in the lyric-style panel are
-  cached on disk after the first draw, so reopening the panel is near-instant. On a weaker machine,
-  **Config → Player page → 歌词样式预览动画** turns the animation off: each tile then draws a plain
-  glyph and far less work is done when the panel opens.
-- **No network, no uploads** — the plugin runs no HTTP server and makes no background request; data
-  only travels between the plugin and its local helper process. Playback state, current track, lyrics
-  and cover art are read, never written. **The one exception is the beta mod system**: reading the
-  official market's `catalog.json` when you open the market panel, and downloading that one zip when
-  you press install. See [Mods](docs/mods.md).
-- **Mods (beta)** — install mods from the official
-  [Folium market](https://folium-compound.cielaniska.top/): **Config → Mods** (import a zip, open the
-  mods folder, or open the market), or the left end of the slide button in the player page's
-  bottom-right corner. Installed **lyric animations** join the 18 built-in styles on the lyric-style
-  shelf; **progress-bar buttons** appear on the player bar. The plugin verifies the market's published
-  SHA-256 before unpacking. Mods are third-party code and **signatures are displayed but not
-  verified** — install only what you trust. See [docs/mods.md](docs/mods.md).
+## Features
+
+### 18 lyric styles, rendered live
+
+- A complete embedded build of Folia's production visualizer (v0.8.2) with all 18 original styles: sonnet, tempera, lumiere, hanabi, machi, nebbia, metaphor, classic, cadenza, partita, fume, tilt, claddagh, monet, pendolo, cappella, diorama, and still.
+- Transitions, glow, per-character timing and animated backgrounds come from Folia's own renderer. Theme, background and accent colours derive from the current track's cover and change with every song.
+- Check any styles to build a random pool: each song gets a different one with no back-to-back repeats, and the dice button on the playback bar rerolls on the spot.
+- The **Global rendering** group sets the lyric canvas resolution (`0.5×`–`2×`) and anti-aliasing for every style that follows it; a single style can still override both in its own **Rendering** group.
+
+### Synchronized lyrics and playback control
+
+- Per-character lyrics, translation subtitles, play / pause / seek / speed all follow SPW, and the visuals react to the music.
+- A bottom playback bar gives you play / pause, previous / next, drag-to-seek, shuffle / repeat and a queue panel you can click to jump around.
+- You can also **click the picture itself**: the middle pauses, the left and right thirds step through the queue. That layer never gets in the picture's own way — 「町景」 still rotates when you drag it, zooms with the wheel and pans on right-drag, so a drag stays a drag and a click stays a click.
+- The fullscreen buttons fade out after **5 seconds** without mouse or keyboard input (the settings gear at top right, close at top left, player settings at bottom right and the mod-market entry); moving the mouse or pressing any key brings them back.
+
+### Settings that show exactly what you get
+
+- The "Lyric style" window shows the player page itself on the left (real song, real lyrics, real background), so every slider reflects live.
+- Import font packs (`.ttf` / `.otf` / `.woff` / `.woff2`, up to 50 MB each) or pick from system fonts; weight, size, overall opacity, subtitle style and background, upcoming-lyric blur and more are adjustable.
+- **Text colour** has its own light / dark / follow-system choice, plus a separate one for the transparent window (both default to follow-system, i.e. unchanged behaviour).
+- Your last chosen lyric style (including mod styles) is remembered; style thumbnails are cached on disk after the first draw, and weaker machines can turn off preview animation in **Config → Player page → 歌词样式预览动画**.
+- Settings live in SPW's plugin data directory.
+
+### Desktop overlay and shortcuts
+
+- Turn on **transparent playback page** from the button panel at the bottom right of the player page: the window becomes genuinely transparent and leaves only lyrics and effects over the desktop or other windows, ideal for streaming or OBS overlays. **Mouse passthrough** on the row below lets you keep working while the lyrics stay on screen.
+- **Keep screen awake** (Mods → Config → Player page, on by default) blocks the screensaver and display sleep while the player page is open; turn it off to go back to the system's own power policy.
+- SPW's **Shortcut manager** offers re-bindable actions: open / close Folia (default **Ctrl+Alt+F**), `Toggle transparent playback page` (default **Ctrl+Alt+G**) and `Toggle transparent playback page + mouse passthrough` (default **Ctrl+Alt+Shift+G**). **Ctrl+Alt+B** restores opacity from the transparent state.
+- More than one way in: the mini player's **More → Folia**, right-clicking the tray icon after minimising, the **Folia mode** button in the main window's top bar (a blocky F next to SPW-Lyrics' top-bar entry), or the shortcut. The top-bar button can be switched off under **Config → Player page → Top-bar "Folia mode" entry**; the change applies instantly and leaves every other entry working. Multi-monitor aware; **Alt + left-click** drags the window across screens; **ESC** closes settings first and the window when no panel is open.
+
+### Mods (Beta)
+
+- Install mods from the Folium market: open **Mods → Mod market** in SPW's plugin configuration, use the left end of the bottom-right pill on the player page, or import a mod zip manually.
+- Supported extension points: **lyric animations** join the lyric-style shelf next to the 18 built-in styles (with schema-driven parameters and random-pool support), and **progress-bar buttons** appear on the playback bar. Other extension points (full-page mod settings cards, persistent storage, etc.) are not supported yet.
+- Market installs download the zip and verify the SHA-256 published by the market; a mismatch is discarded without touching disk. Mods are third-party code and their signatures are shown but not verified by the plugin — only install from sources you trust.
+
+### Diagnostics, privacy and reliability
+
+- **Mods → Config → Support & feedback → Report a problem** (or the life-buoy button at the top right of the player page) checks the runtime environment item by item and names whatever is missing; when everything is present it opens a pre-filled feedback page with environment info and logs and selects the log file in Explorer. See [troubleshooting](docs/runtime-requirements.md).
+- The plugin runs no HTTP server and makes no background request; it reads playback state, the current track, lyrics and cover art, never writing to your music library. **The only network requests come from the beta mod system** (reading the market's `catalog.json` when you open the market, and downloading that one zip when you press install). See [Mods](docs/mods.md).
 
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/fullscreen-chrome.jpg" width="49%" alt="Fullscreen playback page with the gear that opens settings">
-  <img src="docs/images/settings-ui.jpg" width="49%" alt="Lyric style settings page showing the player page itself">
+  <img src="docs/images/fullscreen-chrome.jpg" width="49%" alt="Fullscreen player page with the settings gear at top right">
+  <img src="docs/images/settings-ui.jpg" width="49%" alt="Lyric style settings: the real player page on the left">
 </p>
 <p align="center">
-  <img src="docs/images/transparent-background.jpg" width="49%" alt="Transparent playback page: lyrics composited onto the desktop">
-  <img src="docs/images/style-grid.png" width="49%" alt="All 18 lyric styles at a glance">
+  <img src="docs/images/transparent-background.jpg" width="49%" alt="Transparent playback page: lyrics over the desktop">
+  <img src="docs/images/style-grid.png" width="49%" alt="All 18 lyric styles">
 </p>
-<div align="center"><sub>Fullscreen page · Lyric style settings · Transparent playback page · 18 lyric styles</sub></div>
+<div align="center"><sub>Fullscreen player page · Lyric style settings · Transparent background · 18 lyric styles</sub></div>
 
-## Install and use
+## Installation and usage
 
-1. **Install the plugin**, either way:
-   - download the latest `.spmod` from [Releases](https://github.com/azkbzxf/spw-folia/releases);
-   - or subscribe on the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3825012802)
-     (the Steam build installs itself after subscribing).
-2. SPW → **Settings → Plugins / Workshop → Import plugin**, pick the file and enable it. Grant the
-   **class-transform** ("hook") permission when asked — the menu entry needs it; also grant
-   **key-bindings** ("shortcuts") for the transparency shortcuts. You can grant a missing one later
-   on the plugin's permission page and restart SPW.
-3. Restart SPW when the plugin manager asks.
-4. Play a song, open the mini player's **More** (…) menu → **Folia**.
+Current version **v0.6.3**, verified on **SPW 1.21.0** (earlier 1.19.0 / 1.19.2 / 1.19.3 were also verified) and supporting **SPW 1.19.0+**. Windows 10/11 x64 only; requires the WebView2 Runtime and .NET Framework 4.8. See [runtime requirements and troubleshooting](docs/runtime-requirements.md).
 
-The first run opens the lyric-style settings window; afterwards the visualizer opens directly
-(the gear at the top right opens settings; ESC closes settings first and then the window). Settings
-are stored in SPW's plugin data directory.
+1. Subscribe on [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3825012802), or download the latest `.spmod` from [GitHub Releases](https://github.com/azkbzxf/spw-folia/releases/latest), then import and enable it in SPW under **Settings → Plugins / Workshop → Import plugin**.
+2. Grant **Class transform** (`class-transform`, needed for the menu and top-bar entries), **Library read** (`library-read`) and **Key bindings** (`key-bindings`, needed for shortcuts). Missing permissions can be granted in the plugin permissions page followed by a restart of SPW.
+3. **Restart SPW** when the plugin manager asks.
+4. Play a song and open Folia from the mini player's **More → Folia**, the **Folia mode** button in the main window's top bar, the tray right-click menu after minimising, or **Ctrl+Alt+F**.
 
-To float the lyrics over the desktop: the button panel at the bottom right of the player page →
-turn on **transparent playback page**; turn on **mouse passthrough** as well when you want to keep
-using the computer, and press **Ctrl+Alt+B** to restore opacity.
+The first run opens the "Lyric style" settings window directly; afterwards your last panel state is remembered. The gear at top right opens settings; **ESC** closes the settings panel first, then the window.
 
-<p align="center"><img src="docs/images/menu-folia.png" width="240" alt="The Folia entry in SPW's More menu"></p>
+To float lyrics over the desktop: open the button panel at the bottom right of the player page and turn on **transparent playback page**; turn on **mouse passthrough** as well to keep working, and press **Ctrl+Alt+B** to go back to opaque. After 5 seconds without mouse or keyboard input the fullscreen buttons fade out; in transparent / passthrough mode they stay pinned as an escape hatch.
 
-## Compatibility
+> Only download versions that are still present on [Releases](https://github.com/azkbzxf/spw-folia/releases). v0.4.7–v0.4.12 were local builds only and never released; v0.4.13 was withdrawn after release because of a serious defect and replaced by the v0.4.14 fix.
 
-**Requires**: Windows 10/11 x64 · **Salt Player for Windows 1.19.0 or newer** (1.19.0 / 1.19.2 /
-1.19.3 are all accepted) · WebView2 Runtime (bundled on Windows 11; install "Microsoft Edge WebView2
-Runtime" on Windows 10) · .NET Framework 4.8 (bundled since Windows 10 1903).
+**[Runtime requirements and troubleshooting](docs/runtime-requirements.md)** · **[Mods (Beta)](docs/mods.md)** · **[Release notes](https://github.com/azkbzxf/spw-folia/releases)**
 
-The full dependency matrix and crash troubleshooting live in
-[docs/runtime-requirements.md](docs/runtime-requirements.md).
+## Lyric styles
 
-### Known limitations
+- **18 built in**: sonnet · tempera · lumiere · hanabi · machi · nebbia · metaphor · classic · cadenza · partita · fume · tilt · claddagh · monet · pendolo · cappella · diorama · still.
+- **Random pool**: pick any styles to form a pool; each song draws one without repeating the previous, and an empty pool explicitly shows "not selected" instead of silently switching the shuffle off.
+- **Mod styles**: lyric animations installed from the Folium market appear in the last shelf group, can join the random pool, and expose the parameters declared in their schema.
+- **Known limits**: Folia's smart beat-reactive effects are not included (the OBS interface exposes no beat events; with smart beat off every style matches Folia). **Global rendering** only applies to styles that render by pixel density; classic / partita / tilt / claddagh / cappella / still are pure DOM/CSS and do not change with it. Mod styles do not support the transparent window yet. See [docs/known-inert-settings.md](docs/known-inert-settings.md) for which settings take effect.
 
-- **No smart-beat beat effects** — Folia's OBS interface does not expose beat events and the beat
-  model is not part of its web output. With smart beat off (Folia's default) every style renders as
-  it does in Folia. All inert settings controls have been removed; the list of what remains is in
-  [docs/known-inert-settings.md](docs/known-inert-settings.md).
-- **Windows only** — the helper depends on WebView2 and the Windows audio stack.
-- **Global rendering only reaches styles that draw at a pixel density** — the ten with a `render`
-  tier (sonnet, tempera, lumiere, hanabi, machi, nebbia, monet, pendolo, diorama, cadenza) plus
-  machi's own quality group follow it; classic, partita, tilt, claddagh, cappella and still are pure
-  DOM/CSS and are drawn the same whatever the tier says.
-- **Follows SPW patch releases** — the menu entry is located at runtime, so 1.19.x patch releases
-  work without a plugin update; anything below 1.19.0 is refused explicitly and logged
-  (see [docs/hook-target.md](docs/hook-target.md)).
-- Read-only with respect to your library: playback state, current track, lyrics and cover art are
-  read, never written.
+## Desktop overlay and shortcuts
 
-## Versions
+- **Transparent background**: the window is colour-keyed transparent, leaving only lyrics and effects; ideal for streaming or OBS overlays. **Mouse passthrough** lets clicks reach the desktop so you can keep using other windows while the lyrics stay visible.
+- **Keep screen awake**: blocks the screensaver and display sleep while the player page is open (on by default); turn it off to restore the system policy.
+- **Shortcuts**: rebind them in SPW's Shortcut manager — open / close Folia (default **Ctrl+Alt+F**), `Toggle transparent playback page` (default **Ctrl+Alt+G**), `Toggle transparent playback page + mouse passthrough` (default **Ctrl+Alt+Shift+G**); **Ctrl+Alt+B** restores opacity from the transparent state.
+- **Windows and entry points**: open from the mini player's **More → Folia**, the tray menu, the **Folia mode** button in the main window's top bar, or the shortcut. Multi-monitor aware; **Alt + left-click** drags the window across screens. Fullscreen buttons auto-hide after 5 seconds idle and stay pinned in transparent / passthrough mode. See [transparent window mechanics](docs/live-transparency.md) for the full escape-hatch list.
 
-The current version is **v0.5.4** (2026-11-17, **pre-release**): the beta mod system — this release
-makes mods install, show up, and actually respond to clicks. The `.spmod` and
-its SHA-256 checksum for every
-release are on [GitHub Releases](https://github.com/azkbzxf/spw-folia/releases), together with that
-release's notes.
+## Mods (Beta)
 
-A batch of builds right after v0.4.6 (v0.4.7 – v0.4.12) was built and tested locally but **never
-published**; their changes shipped in later releases, so there is nothing to download for them.
-v0.4.13 was published and **withdrawn the same day** because of a serious defect; v0.4.14 replaced
-it. **Download only from versions that still exist on the
-[Releases](https://github.com/azkbzxf/spw-folia/releases) page.**
+Install community and official mods from the [Folium market](https://folium-compound.cielaniska.top/) to extend this plugin. **Beta: mods are third-party code; their behaviour and stability are the mod authors' responsibility.**
 
-Detailed notes for the current release live in
-[docs/release-notes-v0.5.4.md](docs/release-notes-v0.5.4.md).
+- Supported: `visualizers` (lyric animation styles, usable in the random pool with schema-driven settings) and `progressButtons` (progress-bar buttons on the playback bar). Full-page mod settings cards, background types and Node-only entry points are not supported.
+- Install routes: **Mods → Mod market** / **Import mod…** in SPW's plugin configuration, or the left end of the bottom-right pill on the player page. The market lists only mods categorised as lyric animations; already installed mods always stay visible.
+- Market installs verify the published SHA-256 and discard mismatches; mod signatures are displayed but not verified. Mods run inside the WebView2 page, cannot access the filesystem, and `folium.storage` is unavailable. `folium.playback` / `folium.omni` / `folium.equalizer` need host adapters this plugin does not provide.
+- Folia 0.8.2 is embedded. If a mod declares a mismatched Folia version range, the market only shows a "not updated for this version" notice and still lets you install it.
 
-## Build from source
+See [Mods](docs/mods.md) for the full support matrix and troubleshooting, and [docs/mod-system.md](docs/mod-system.md) for the implementation contract.
 
-Toolchain: JDK 25, Gradle (wrapper included), Kotlin, Node 24 + pnpm (settings UI), and the
-Windows-bundled `csc.exe` (.NET Framework 4.8) for the native helper. No .NET SDK and no Android
-SDK required.
+## Documentation and Help
 
-```bat
-:: 1) Plugin (Kotlin, via the official SPW workshop Gradle plugin)
-cd spw-folia
-gradlew.bat plugin          :: -> build/libs/plugin-dev.spw.folia-<version>.spmod
+- **User guides**: [Runtime requirements & troubleshooting](docs/runtime-requirements.md) · [Logs & self-check](docs/logging-and-diagnostics.md) · [Which settings take effect](docs/known-inert-settings.md) · [Mods (Beta)](docs/mods.md) · [Transparent window & passthrough](docs/live-transparency.md) · [Folia replication spec](docs/folia-spec/fullscreen-shell.md)
+- **Developer guides**: [Architecture](docs/architecture.md) · [Protocol](docs/protocol.md) · [Native host](docs/host-app.md) · [Audio & timeline](docs/audio-timeline.md) · [Settings UI](docs/settings-ui-impl.md) · [Hook targets](docs/hook-target.md) · [Upstream Folia sync](docs/upstream-sync.md) · [Packaging and release](docs/release.md) · [Lessons and rules](docs/lessons.md) · [Obfuscation compliance audit](docs/obfuscation-audit.md)
+- **Building it yourself**: toolchain is JDK 25, the Gradle wrapper, Node 24 + pnpm and Windows' bundled `csc.exe` (.NET Framework 4.8); no .NET SDK or Android SDK is needed. See [docs/release.md](docs/release.md) for the pipeline, payload manifest and release checklist.
+- **Release notes**: [v0.6.3](docs/release-notes-v0.6.3.md) · [v0.6.2](docs/release-notes-v0.6.2.md) · [v0.6.0](docs/release-notes-v0.6.0.md) · [All releases](https://github.com/azkbzxf/spw-folia/releases)
+- **Feedback**: [GitHub Issues](https://github.com/azkbzxf/spw-folia/issues) · QQ group **1075038382**. Please include your SPW version, plugin version and reproduction steps.
 
-:: 2) Native helper (C# + WebView2)
-cd ..\poc\webview\host
-bash build.sh               :: -> build/spw-folia-host.exe (+ WebView2 dlls)
+The plugin only reads playback state, the current track, lyrics and cover art, and never writes to your music library. It runs no HTTP server and makes no background requests; the only network requests come from the beta mod system (reading the market catalog when the market is opened, and downloading one zip when you press install). See [docs/mod-system.md](docs/mod-system.md) and [docs/runtime-requirements.md](docs/runtime-requirements.md).
 
-:: 3) Settings UI (React)
-cd ..\..\settings-ui
-pnpm install && pnpm build  :: -> dist/settings-ui.js
+## Related projects
 
-:: 4) Assemble the distributable .spmod
-bash packaging/build-package.sh
-python packaging/tools/assemble-release.py ^
-    --spmod spw-folia/build/libs/plugin-dev.spw.folia-<version>.spmod ^
-    --staging packaging --out dist/release --name spw-folia-<version>.spmod
-```
-
-`<version>` is the plugin version you are building — the same value in `build.gradle.kts`'s
-`version`, `PluginVersion` and `FoliaPlugin.PLUGIN_VERSION` (all three must agree).
-
-Run `node packaging/tools/verify-all.mjs` before publishing. The full packaging pipeline, payload
-list, size budget and release checklist are in [docs/release.md](docs/release.md).
-
-## Documentation
-
-For users: [runtime requirements & troubleshooting](docs/runtime-requirements.md) ·
-[self-check and logs](docs/logging-and-diagnostics.md) ·
-[which settings actually work](docs/known-inert-settings.md)
-
-For maintainers: [architecture](docs/architecture.md) · [protocol](docs/protocol.md) ·
-[native host](docs/host-app.md) · [audio and timeline](docs/audio-timeline.md) ·
-[settings UI](docs/settings-ui-impl.md) · [transparency](docs/live-transparency.md) ·
-[hook mechanism](docs/hook-target.md) · [upstream Folia sync](docs/upstream-sync.md) ·
-[lessons and discipline](docs/lessons.md) · [host-integration rules](docs/workshop-guidance.md) ·
-[obfuscation audit](docs/obfuscation-audit.md) ·
-[Folia spec](docs/folia-spec/) ·
-[packaging & release](docs/release.md) · [licensing](docs/licensing.md)
-
-## Project and feedback
-
-- [GitHub repository](https://github.com/azkbzxf/spw-folia) — source, docs,
-  [Releases](https://github.com/azkbzxf/spw-folia/releases) and
-  [Issues](https://github.com/azkbzxf/spw-folia/issues).
-- Chat group: **1075038382**.
-- When reporting a problem, please include your SPW version, the plugin version and the steps to
-  reproduce it.
-
-## Credits
-
-- [Folia](https://github.com/chthollyphile/folia-major) by chthollyphile (AGPL-3.0) — the
-  visualizer, the settings UI and the web output all come from Folia's work (v0.7.26).
-- [Salt Player for Windows](https://saltplayer.com/) workshop plugin API, by Moriafly.
-- [spw-island (Dynamic Lyrics Island for SPW)](https://github.com/gaboron/spw-island) — used as a
-  behavioural reference only (GPL-3.0); no code was copied.
-- Microsoft Edge WebView2 SDK, .NET Framework, Kotlin/Compose, React/Vite.
+- [Folia](https://github.com/chthollyphile/folia-major) — the upstream lyric visualizer (AGPL-3.0, by chthollyphile). The visualizer, settings UI and web artefacts all come from Folia (v0.8.2 embedded).
+- [Salt Player for Windows](https://github.com/Moriafly/SPW) — the host application and its Workshop plugin API (by Moriafly).
+- [SPW-Lyrics](https://github.com/GaBoron/SPW-Lyrics) — automatic lyric matching, lyric editing and word-by-word timing for SPW; this plugin's top-bar entry was implemented after its approach, and both can sit side by side in SPW's top bar.
+- [Folium market](https://folium-compound.cielaniska.top/) — the official mod market.
+- [spw-island (Dynamic Lyrics Island for SPW)](https://github.com/gaboron/spw-island) — behaviour reference only (GPL-3.0); no code was copied.
 
 ## License
 
-AGPL-3.0-or-later. Not affiliated with Folia or Salt Player. This repository contains derivative
-work of Folia; it is distributed in the hope that it is useful, without any warranty. See
-[LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the source-offer notes in
-[docs/licensing.md](docs/licensing.md).
+This project is licensed under [AGPL-3.0-or-later](LICENSE). It is not affiliated with Folia or Salt Player; this repository contains a derivative work of Folia, distributed in the hope that it is useful but without any warranty. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licences and notices, and [docs/licensing.md](docs/licensing.md) for source-availability details.

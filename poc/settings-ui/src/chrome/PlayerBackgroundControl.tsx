@@ -71,7 +71,7 @@ import { SlideActionButton } from '@/components/shared/SlideActionButton';
 import type { TransparencyCompat } from '~/model/transparencyCompat';
 
 interface PlayerBackgroundControlProps {
-    /** Follows the 2.5 s chrome idle-fade, never while the panel itself is open. */
+    /** Follows the 5 s chrome idle-fade, never while the panel itself is open. */
     visible: boolean;
     open: boolean;
     onOpenChange: (open: boolean) => void;

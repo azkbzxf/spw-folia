@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="122" height="20" viewBox="0 0 122 20" role="img" aria-label="Windows 10/11 x64">
+  <title>Windows 10/11 x64</title>
+  <rect width="122" height="20" rx="5" fill="#45586E"/>
+  <path transform="translate(6 4) scale(0.75)" d="M2 3h12v10H2ZM2 6h12M6 3v10" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="21" y="14" textLength="95" lengthAdjust="spacingAndGlyphs" fill="white" font-family="Arial, Liberation Sans, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="11" font-weight="600">Windows 10/11 x64</text>
+</svg>

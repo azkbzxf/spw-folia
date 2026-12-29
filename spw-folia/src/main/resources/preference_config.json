@@ -6,6 +6,13 @@
       "preferences": [
         {
           "type": "switch",
+          "key": "showTopBarEntry",
+          "title": "顶栏「Folia 模式」入口",
+          "summary": "在 SPW 主窗口顶栏显示「Folia 模式」按钮（紧邻 SPW-Lyrics 的歌词管理入口），点击直接打开 Folia 全屏。关闭后仍可从迷你播放器「更多 → Folia」、托盘菜单或快捷键进入；切换即时生效，不需要重启 SPW。默认开启。",
+          "default_value": true
+        },
+        {
+          "type": "switch",
           "key": "transitionAnimation",
           "title": "打开过渡动画",
           "summary": "打开 Folia 时播放原版开屏动画（Folia 词标 + 波形竖条），遮住加载与透明切换的瞬间。",

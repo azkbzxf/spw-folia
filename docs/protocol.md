@@ -352,8 +352,10 @@ unknown 绝不表述成「缺失」。
 - 覆盖层打开时接管 ESC：capture 阶段 `keydown Escape` → closeSettings + `stopPropagation()`；
   覆盖层关闭时不拦截 ESC，交给宿主/Shim → `action close` → 宿主关窗。
 - 覆盖层开合状态通过 `{"type":"ui","settingsOpen":bool}` 报告给宿主。
-- 轻量 chrome：右上角 ⚙（唤出设置；鼠标静止 2.5s 后与光标一起淡出）、覆盖层左上角 ← 返回按钮、
-  右下角播放页设置按钮（透明背景 / 鼠标穿透 / 显示播放条）。
+- 轻量 chrome：右上角 ⚙（唤出设置）、左上角关闭按钮、右下角播放页设置按钮（透明背景 / 鼠标穿透 /
+  显示播放条）以及它的左端「模组市场」入口。鼠标移动 / 按下 / 滚轮或任意按键都会重置计时；
+  超过 5 秒没有输入时，这一组按钮一起淡出（`data-visible="false"`、`opacity:0`、不可点击）。
+  鼠标穿透 / 透明背景模式下 chrome 常驻（它们是该模式下必须保留的可见逃生口）。
 - 宿主首次打开且无持久化设置时带 `--open-settings`；之后直接显示视觉器。菜单再次点击时窗口已存在
   则置前（不重复开窗）。宿主收到 `command close-settings` 时调 `ui.closeSettings()`，`open-settings` 相反。
 - **模组市场不再有播放页入口**（issue #23 配置页入口）：它曾经是右下角菜单里的 `mod-market-row`
@@ -367,6 +369,7 @@ unknown 绝不表述成「缺失」。
   透明模式下由宿主 `TransparencyInputCatcher` 转发 `WM_XBUTTONDOWN/UP`；侧键「前进」不退出。
 - 视觉器页面本身保持 OBS 模式（`isPlayerChromeHidden:true`），不注入任何 Folia 播放器 chrome。
 - 光标策略：全屏窗口内鼠标静止 2.5 s 后隐藏，移动即恢复；覆盖层打开期间强制显示；关窗后恢复系统光标。
+  （chrome 的淡出计时是页面侧的 5 s，见上一条；两者独立，键盘输入可唤醒 chrome。）
   宿主把「`settingsOpen` OR 未空闲」作为目标可见性（幂等，只在状态变化时写日志）。
 - **画面点击分区（v0.4.17，v0.4.18 改为幽灵层）**：`chrome/PlaybackClickZones.tsx` 提供一层不可见分区 ——
   左 1/3 上一首、中 1/3 播放/暂停、右 1/3 下一首。v0.4.17 的整层 `pointer-events:auto` 会把下层画布的
