@@ -334,6 +334,33 @@ internal class FoliaHostBridge(
         sendLine(line)
     }
 
+    /**
+     * Sends one state line now instead of waiting for the next 100 ms pump tick.
+     *
+     * Called by playback transition callbacks (pause / resume / seek / buffering). The pump alone
+     * can be up to 100 ms late, and during that delay the page keeps extrapolating from the old
+     * PLAYING clock before snapping back to the freshly frozen position — a visible backwards jump
+     * on every pause. Running the send on the pump's single thread preserves ordering with the
+     * periodic ticks (a tick that already sampled the pre-transition snapshot finishes first; this
+     * newer line is queued after it and wins at the host) without any extra lock on the callback
+     * path. Safe from any thread; does nothing before `ready` or after the session stopped.
+     */
+    fun requestStateNow() {
+        val service = pump ?: return
+        if (!ready || stopping) return
+        try {
+            service.execute {
+                try {
+                    if (ready && !stopping) snapshotProvider?.invoke()?.let { sendState(it) }
+                } catch (t: Throwable) {
+                    log("urgent state push error: ${t::class.java.name}: ${t.message}")
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // stopPump() shut the executor down between the check and execute(); nothing to send.
+        }
+    }
+
     fun sendLyrics(linesJson: String) {
         lastSentLyrics.set(linesJson)
         sendLine("{\"t\":\"lyrics\",\"lines\":$linesJson,\"offsetMs\":0}")

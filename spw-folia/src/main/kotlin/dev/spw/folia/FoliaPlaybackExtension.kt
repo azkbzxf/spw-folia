@@ -142,12 +142,23 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
     // ------------------------------------------------------------- protocol ----
 
     fun snapshot(): PlaybackSnapshot {
-        val timelineSnapshot = controller.snapshot()
-        val position = controller.positionMs()
+        /* 取实时快照而不是 controller.snapshot() 的缓存：后者的 `source` 停留在上一次回调的时刻，
+         * 位置回调断更 2.5 s 触发外推封顶、或播放走到曲尾被夹在 duration 时，缓存仍会说
+         * INTERPOLATED，页面便继续每 250 ms 前进再被拉回。positionMs 也取同一份快照，保证
+         * 「位置」与「是否在推进」是同一时刻的读数。 */
+        val timelineSnapshot = controller.timeline().snapshot()
         return PlaybackSnapshot(
-            posMs = position.toLong().coerceAtLeast(0L),
+            posMs = timelineSnapshot.positionMs.toLong().coerceAtLeast(0L),
             durationMs = mediaItem?.duration ?: timelineSnapshot.durationMs,
-            playing = timelineSnapshot.playing,
+            /* The wire `playing` is what arms the page's own extrapolation
+             * (`resolveObsBrowserSourceClockTime`: PLAYING -> currentTime + elapsed * playbackRate).
+             * It must therefore mean「the clock is actually advancing right now」, not merely「the host
+             * last said playing」: while buffering, after the extrapolation cap, or at the clamped end
+             * of the track the timeline is pinned, and a page told PLAYING would run forward from
+             * every 250 ms clock refresh and be snapped back by the next one — the whole picture
+             * alternates between adjacent frames. `source == INTERPOLATED` is exactly the condition
+             * under which `currentTimeMs()` moves on its own (see PlaybackTimeline). */
+            playing = timelineSnapshot.source == TimeSource.INTERPOLATED,
             rate = timelineSnapshot.rate
         )
     }
@@ -226,16 +237,19 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
     override fun onStateChanged(state: State) {
         controller.onStateChanged(mapState(state))
         noteCallback("state", state.name)
+        requestUrgentStatePush()
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         controller.onIsPlayingChanged(isPlaying)
         noteCallback("playing", isPlaying)
+        requestUrgentStatePush()
     }
 
     override fun onSeekTo(position: Long) {
         controller.onSeekTo(position)
         noteCallback("seek", position)
+        requestUrgentStatePush()
     }
 
     override fun onPositionUpdated(position: Long) {
@@ -394,6 +408,24 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
         trackExecutor.shutdownNow()
     }
 
+    /**
+     * Asks the bridge to send the current state line immediately instead of waiting for the next
+     * 100 ms pump tick. Playback transitions (pause / resume / seek / buffering) are exactly when
+     * the page's extrapolated clock must be corrected at once: every millisecond of pump latency is
+     * a millisecond the page keeps running forward and then has to snap backwards when the new
+     * state finally arrives.
+     *
+     * Best-effort by design: a missing hook (extension created before the plugin is wired, or a
+     * stopped bridge) is ignored and the regular pump still delivers the state.
+     */
+    private fun requestUrgentStatePush() {
+        try {
+            urgentStatePush?.invoke()
+        } catch (t: Throwable) {
+            FoliaPlugin.logStatic("urgent state push failed: ${t::class.java.name}: ${t.message}")
+        }
+    }
+
     companion object {
         /** Covers above this size are re-encoded to a small JPEG before they hit the pipe. */
         private const val COVER_SHRINK_THRESHOLD = 160_000
@@ -402,6 +434,18 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
         private var instance: FoliaPlaybackExtension? = null
 
         fun get(): FoliaPlaybackExtension? = instance
+
+        /**
+         * Installed by [FoliaPlugin.start] (`{ bridge.requestStateNow() }`) and cleared on stop /
+         * delete. `@Volatile` because playback callbacks arrive on SPW's threads while the plugin
+         * lifecycle runs on its own.
+         */
+        @Volatile
+        private var urgentStatePush: (() -> Unit)? = null
+
+        fun setUrgentStatePush(action: (() -> Unit)?) {
+            urgentStatePush = action
+        }
     }
 }
 

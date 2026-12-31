@@ -48,10 +48,18 @@ data class TimelineSnapshot(
  * Behavior contract:
  *  - **Playing**: `position = anchor + (now - anchorTime) * rate`, capped at
  *    [Config.maxExtrapolationMs] past the last update so a stalled feed cannot run away.
- *  - **Paused / buffering / ended**: time freezes at the anchor.
- *  - **Seek**: [onSeekTo] anchors optimistically at the target, then accepts the first position
- *    update within [Config.seekToleranceMs] of it (or after [Config.seekAckWindowMs]); stale
+ *  - **Paused / buffering / ended**: time freezes at the anchor, and [TimelineSnapshot.source]
+ *    reports [TimeSource.ANCHORED]. It also reports ANCHORED whenever a playing clock has stopped
+ *    advancing in practice (hit the extrapolation cap or the track end): consumers use `source` to
+ *    decide whether they may extrapolate on their own, so "playing" must never mean "frozen at a
+ *    position while the page keeps running forward from it".
+ *  - **Seek**: [onSeekTo] anchors optimistically at the target and **keeps interpolating at the
+ *    playback rate** until an acknowledgement arrives; it then accepts the first position update
+ *    within [Config.seekToleranceMs] of the target (or after [Config.seekAckWindowMs]); stale
  *    updates from the pre-seek position are ignored instead of yanking the clock backwards.
+ *    Holding the optimistic anchor still at the target while still advertising `INTERPOLATED` is
+ *    not allowed: the page extrapolates from its clock between 250 ms refreshes, so a pinned
+ *    position makes it advance and snap back over and over (the "twitching frames" report).
  *  - **Drift**: each 1 Hz update is compared with the extrapolated value. Small residual: snap to
  *    the truth. Medium residual (120..800 ms): apply a partial correction so the UI moves
  *    smoothly. Large residual (>800 ms): hard snap (external seek/rate change/track edit).
@@ -496,7 +504,7 @@ class PlaybackTimeline(
             ended = ended,
             rate = rate,
             seekPending = !pendingSeekTargetMs.isNaN(),
-            source = if (playing && !buffering && !ended) TimeSource.INTERPOLATED else TimeSource.ANCHORED,
+            source = if (clockIsAdvancingLocked(now)) TimeSource.INTERPOLATED else TimeSource.ANCHORED,
         )
     }
 
@@ -556,14 +564,39 @@ class PlaybackTimeline(
         return clampToTrack(extrapolate(now))
     }
 
+    /**
+     * Whether [currentTimeLocked] will actually produce a larger value one millisecond from [now].
+     *
+     * `playing = true` alone is not enough to promise a moving clock: buffering and ended stop it,
+     * the extrapolation cap stops it after [Config.maxExtrapolationMs] without a fresh position
+     * update, and [clampToTrack] stops it once the anchor reaches `durationMs`. In all of those
+     * cases the page must pin its time instead of extrapolating on its own — otherwise it advances
+     * between two 250 ms clock refreshes and is snapped back by the next one, every refresh, which
+     * shows up as the whole visual alternating between two adjacent frames.
+     *
+     * Caller holds [lock].
+     */
+    private fun clockIsAdvancingLocked(now: Long): Boolean {
+        if (!playing || buffering || ended) return false
+        if (anchorRate <= 0.0) return false
+        val elapsedMs = (now - anchorNanos) / 1_000_000.0
+        if (elapsedMs >= config.maxExtrapolationMs) return false
+        if (durationMs > 0) {
+            val raw = anchorPosMs + elapsedMs.coerceAtLeast(0.0) * anchorRate
+            if (raw >= durationMs.toDouble()) return false
+        }
+        return true
+    }
+
     private fun extrapolate(now: Long): Double {
         val elapsedMs = (now - anchorNanos) / 1_000_000.0
         val dt = elapsedMs.coerceIn(0.0, config.maxExtrapolationMs)
-        var pos = anchorPosMs + dt * anchorRate
-        // While a seek is in flight, never run past the requested target.
-        val target = pendingSeekTargetMs
-        if (!target.isNaN() && pos > target) pos = target
-        return pos
+        /* A pending seek must keep advancing from its optimistic target at the playback rate.
+         * Pinning the position at the target until the acknowledgement used to make this clock
+         * report a frozen value while `source` still said INTERPOLATED; the page then ran ahead
+         * from every clock refresh and was pulled back by the next one (visible twitch). The
+         * acknowledgement path re-anchors to the authoritative position as soon as it arrives. */
+        return anchorPosMs + dt * anchorRate
     }
 
     private fun reanchor(positionMs: Double, now: Long) {

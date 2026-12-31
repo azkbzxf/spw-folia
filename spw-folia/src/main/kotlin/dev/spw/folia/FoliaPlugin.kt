@@ -241,6 +241,12 @@ class FoliaPlugin(
         bridge.snapshotProvider = {
             FoliaPlaybackExtension.get()?.snapshot() ?: PlaybackSnapshot(0L, 0L, false, 1.0)
         }
+        // Playback transitions (pause / resume / seek / buffering) must reach the page at once:
+        // waiting for the next 100 ms pump tick leaves the page extrapolating from the old PLAYING
+        // clock before snapping back to the frozen/fresh position — visible as the whole picture
+        // jerking back (and, when the timeline is pinned, alternating between frames). The bridge
+        // runs this on its single pump thread, so it stays ordered with the periodic state lines.
+        FoliaPlaybackExtension.setUrgentStatePush { bridge.requestStateNow() }
         bridge.lyricsProvider = { FoliaPlaybackExtension.get()?.lyricsJson() }
         bridge.trackProvider = { FoliaPlaybackExtension.get()?.trackJson() }
         // v0.3.0 playback bar: queue snapshot + controls (reflection over the host player).
@@ -460,6 +466,7 @@ class FoliaPlugin(
         runCatching { topBarHook?.unhook() }.onFailure { log("top bar unhook failed: $it") }
         topBarHook = null
         runCatching { trayMenu.uninstall() }.onFailure { log("tray unhook failed: $it") }
+        FoliaPlaybackExtension.setUrgentStatePush(null)
         runCatching { bridge.stop() }.onFailure { log("bridge stop failed: $it") }
         // issue #23（第二轮）：市场窗口是**独立的进程**，插件停/重载时必须一起收掉，否则它会带着
         // 一个已经不存在的插件继续跑（用户再点「模组市场」也唤不回它 —— 新插件实例的 marketBridge 是空的）。
@@ -472,6 +479,7 @@ class FoliaPlugin(
 
     override fun delete() {
         log("delete")
+        FoliaPlaybackExtension.setUrgentStatePush(null)
         runCatching { bridge.stop() }.onFailure { log("bridge stop failed: $it") }
         // issue #23（第二轮）：市场窗口是**独立的进程**，插件停/重载时必须一起收掉，否则它会带着
         // 一个已经不存在的插件继续跑（用户再点「模组市场」也唤不回它 —— 新插件实例的 marketBridge 是空的）。
@@ -1473,7 +1481,7 @@ class FoliaPlugin(
     companion object {
         /** Shown in the helper handshake until [start] forwards the real host version. */
         const val SPW_VERSION = "1.19.0"
-        const val PLUGIN_VERSION = "0.7.0"
+        const val PLUGIN_VERSION = "1.0.0"
 
         /** How long the start-up watcher waits for PF4J to instantiate the playback extension. */
         private const val EXTENSION_WATCH_MS = 20_000L

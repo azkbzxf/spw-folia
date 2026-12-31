@@ -4,7 +4,7 @@
 的生产 OBS 产物，当前对齐 **0.8.6 + 跳过 2 个无关 main 提交**（见 `work/folia/folia-major-main/package.json`，
 tag `v0.8.6`，commit `770fe5c9`；`v0.8.6` 之后的 main 只有 `dee99ca` 贡献者头像、
 `345a61e` 测试分拣性能两个与 OBS 嵌入无关的提交，不跟进），
-**20 种歌词样式**。插件版本 **v0.7.0**，支持 SPW **≥ 1.19.0**。
+**20 种歌词样式**。插件版本 **v1.0.0**，支持 SPW **≥ 1.19.0**。
 
 上一棵树（0.7.25）留在 `work/folia/folia-major-0725` 作对照，只读。要回答「这次上游到底改了什么」，
 直接 `diff -rq` 两棵树，别凭印象。
@@ -614,7 +614,7 @@ SPW 1.20 上「更多」弹层里没有 Folia 的那次故障，根因不是某�
 | 位置 | 期望 |
 | --- | --- |
 | `work/folia/folia-major-main/package.json` 的 `version` | 目标上游版本（当前 `0.8.6`） |
-| `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlugin.kt` 的 `PLUGIN_VERSION` | 插件版本（当前 `0.7.0`） |
+| `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlugin.kt` 的 `PLUGIN_VERSION` | 插件版本（当前 `1.0.0`） |
 | `spw-folia/build.gradle.kts` 的 `version` 与 `PluginVersion` | 同上，三处必须一致（`verify-all.mjs` 会查） |
 | `poc/settings-ui/src/model/settings.ts` 的 `STYLE_MODE_SHELF_ORDER` | 20 项，顺序 = 上游 `order` 升序 |
 | `packaging/licenses-src/NOTICE.md` / `SOURCE-OFFER.md` / `THIRD-PARTY.md` 的上游 tag、commit、样式数 | 见 [`docs/licensing.md`](licensing.md) §4；改真源再 `bash packaging/build-package.sh` 同步 `packaging/licenses/` |

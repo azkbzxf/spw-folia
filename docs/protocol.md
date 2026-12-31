@@ -44,7 +44,7 @@ SPW (JVM) ── spawn ──> spw-folia-host.exe（C#/.NET，全屏窗口 + Web
 |---|---|---|
 | `hello` | `protocol:1`, `pluginVersion`, `spwVersion`, `devUrl?`, `bundleDir?` | 启动握手；`devUrl` 存在时加载开发服务器（仅开发） |
 | `settings` | `settings: object` | 全量持久化设置。**打开窗口时下发一次，收到 `ready` 后再重发一次**（见 §2 `ready`）；UI 每次改动后回传一次做确认。载荷必须先 `Json.singleLine()` |
-| `state` | `posMs:int`, `durationMs:int`, `playing:bool`, `rate:number`, `tsMs:int64`, `lyricOffsetMs?` | 播放时钟，建议 100ms 一次（≥20Hz）。页面按 `tsMs + (now-tsMs)*rate` 插值 |
+| `state` | `posMs:int`, `durationMs:int`, `playing:bool`, `rate:number`, `tsMs:int64`, `lyricOffsetMs?` | 播放时钟，建议 100ms 一次（≥20Hz）。页面按 `tsMs + (now-tsMs)*rate` 插值。**`playing=true` 必须表示 `posMs` 此刻真的在按 `rate` 前进**：缓冲、外推封顶、曲尾夹紧时即使宿主仍说在播也要发 `false`，否则页面会在两次时钟刷新之间自行外推再被拉回（整幅画面逐帧来回抽搐）。暂停 / 恢复 / seek / 缓冲等状态变化应尽快补发一条，不等 100ms 定时泵 |
 | `lyrics` | `lines:[{startMs,endMs,main,sub,cells:[{startMs,endMs,text}]}]`, `offsetMs:int`, `translationMode?` | 曲目/歌词变化时发送；空数组=无歌词。**`cells` 是真实逐字时轴**（SPW `LyricsLine.Cell`，绝对毫秒），页面 `toPublisherLyrics` 把它映射成 Folia 的 `words[]`，缺失时才退回按字符均分的 `fallbackWords` |
 | `track` | `id`, `title`, `artist`, `album`, `durationMs`, `coverDataUrl?`, `coverPath?` | 封面优先 data URL（JPEG/PNG base64），否则宿主负责本地读取。宿主转发页面时同时给出 `coverUrl` 镜像（见 §1.1） |
 | `queue` | `mode:"circle"\|"circle-end"\|"repeat-one"\|"random"`, `random:bool`, `index:int`, `items:[{id,title,artist,album}]` | 当前播放队列快照。`random=true` 时 `items` 是随机队列且 `index` 对应随机队列位置，否则是顺序队列。首次连接后、队列/模式变化时发送（低频）；播放进度不在此处 |
@@ -104,7 +104,7 @@ SPW (JVM) ── spawn ──> spw-folia-host.exe（C#/.NET，全屏窗口 + Web
 |---|---|---|
 | `hello` | `{protocol:1,bundleVersion}` | 记录，触发 `emit('hello')` |
 | `settings` | `{settings}` | 交给设置岛初始化（`window.__SPW_FOLIA__.settings`） |
-| `state` | `{posMs,durationMs,playing,rate,tsMs,lyricOffsetMs?}` | 转成 `clock` 事件：`{currentTime:posMs/1000, duration:durationMs/1000, playerState:playing?'playing':'paused', sentAtMs:Date.now(), playbackRate:rate, lyricOffsetMs:offsetMs/1000}`（EventSource 分发，250ms 或变化时发；时间插值在页面侧做） |
+| `state` | `{posMs,durationMs,playing,rate,tsMs,lyricOffsetMs?}` | 转成 `clock` 事件：`{currentTime:posMs/1000, duration:durationMs/1000, playerState:playing?'playing':'paused', sentAtMs:Date.now(), playbackRate:rate, lyricOffsetMs:offsetMs/1000}`（EventSource 分发，250ms 或变化时发；时间插值在页面侧做）。`playerState=PLAYING` 时页面每帧按 `sentAtMs + playbackRate` 外推，所以 `playing=false`（`PAUSED`）必须涵盖所有位置不前进的状态 |
 | `lyrics` | `{lines,offsetMs}` | 更新设置岛的歌词输入 + 重算 config |
 | `track` | `{…}` | 更新配置（theme/cover/title） |
 | `queue` | `{mode,random,index,items:[{id,title,artist,album}]}` | 记入 `inputs.queue` 并 `emit('queue')`，播放条与播放列表据此渲染 |

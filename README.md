@@ -8,7 +8,7 @@
   把 <a href="https://github.com/chthollyphile/folia-major">Folia</a> 的歌词可视化带进 <a href="https://github.com/Moriafly/SPW">Salt Player for Windows（SPW）</a>。
 </p>
 
-<p align="center"><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3825012802"><img src="docs/badges/workshop.svg" alt="创意工坊"></a> <a href="https://github.com/azkbzxf/spw-folia/releases/tag/v0.7.0"><img src="docs/badges/release.svg" alt="v0.7.0 预览版"></a> <img src="docs/badges/spw-121.svg" alt="SPW 1.21.0"> <img src="docs/badges/windows-x64.svg" alt="Windows 10/11 x64"> <a href="https://github.com/chthollyphile/folia-major"><img src="docs/badges/folia.svg" alt="Folia 0.8.6"></a> <a href="#界面预览"><img src="docs/badges/styles.svg" alt="20 种歌词样式"></a> <a href="docs/mods.md"><img src="docs/badges/mods.svg" alt="模组（Beta）"></a> <a href="#文档与帮助"><img src="docs/badges/guide.svg" alt="文档指南"></a> <a href="https://github.com/azkbzxf/spw-folia/issues"><img src="docs/badges/issues.svg" alt="问题反馈"></a> <a href="LICENSE"><img src="docs/badges/agpl.svg" alt="AGPL-3.0"></a></p>
+<p align="center"><a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3825012802"><img src="docs/badges/workshop.svg" alt="创意工坊"></a> <a href="https://github.com/azkbzxf/spw-folia/releases/tag/v1.0.0"><img src="docs/badges/release.svg" alt="v1.0.0"></a> <img src="docs/badges/spw-121.svg" alt="SPW 1.21.0"> <img src="docs/badges/windows-x64.svg" alt="Windows 10/11 x64"> <a href="https://github.com/chthollyphile/folia-major"><img src="docs/badges/folia.svg" alt="Folia 0.8.6"></a> <a href="#界面预览"><img src="docs/badges/styles.svg" alt="20 种歌词样式"></a> <a href="docs/mods.md"><img src="docs/badges/mods.svg" alt="模组（Beta）"></a> <a href="#文档与帮助"><img src="docs/badges/guide.svg" alt="文档指南"></a> <a href="https://github.com/azkbzxf/spw-folia/issues"><img src="docs/badges/issues.svg" alt="问题反馈"></a> <a href="LICENSE"><img src="docs/badges/agpl.svg" alt="AGPL-3.0"></a></p>
 
 <p align="center"><sub><strong>中文</strong> | <a href="README.en.md">English</a></sub></p>
 
@@ -70,7 +70,7 @@
 
 ## 安装与使用
 
-当前预览版 **v0.7.0**（GitHub Pre-release；Latest 正式版仍是 v0.6.3），内嵌 Folia 0.8.6。最低支持 **SPW 1.19.0**（v0.6.3 已在 SPW 1.21.0 上验收；历史版本 1.19.0 / 1.19.2 / 1.19.3 亦已验收）；仅支持 Windows 10/11 x64，需要 WebView2 Runtime 与 .NET Framework 4.8。完整环境要求与闪退排查见[运行环境与排障](docs/runtime-requirements.md)。
+当前正式版 **v1.0.0**，内嵌 Folia 0.8.6（20 种歌词样式）。最低支持 **SPW 1.19.0**（v0.6.3 已在 SPW 1.21.0 上验收；历史版本 1.19.0 / 1.19.2 / 1.19.3 亦已验收）；仅支持 Windows 10/11 x64，需要 WebView2 Runtime 与 .NET Framework 4.8。完整环境要求与闪退排查见[运行环境与排障](docs/runtime-requirements.md)。
 
 1. 在 [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3825012802) 订阅插件，或从 [GitHub Releases](https://github.com/azkbzxf/spw-folia/releases/latest) 下载最新的 `.spmod` 文件，在 SPW「设置 → 插件 / 创意工坊 → 导入插件」中导入并启用。
 2. 授予「类变换」（`class-transform`，菜单与顶栏入口需要）、「读取曲库」（`library-read`）与「快捷键」（`key-bindings`，快捷键需要）权限；漏授可以在插件权限页补授后重启 SPW。
@@ -117,7 +117,7 @@
 - **使用指南**：[运行环境与排障](docs/runtime-requirements.md) · [日志与「出现问题」自检](docs/logging-and-diagnostics.md) · [设置项生效情况](docs/known-inert-settings.md) · [模组系统（Beta）](docs/mods.md) · [透明窗口与鼠标穿透](docs/live-transparency.md) · [Folia 复刻规格](docs/folia-spec/fullscreen-shell.md)
 - **开发指南**：[架构](docs/architecture.md) · [通信协议](docs/protocol.md) · [原生宿主](docs/host-app.md) · [音频与时间轴](docs/audio-timeline.md) · [设置 UI](docs/settings-ui-impl.md) · [Hook 机制](docs/hook-target.md) · [上游 Folia 同步](docs/upstream-sync.md) · [打包发布](docs/release.md) · [开发陷阱与纪律](docs/lessons.md) · [反混淆合规审计](docs/obfuscation-audit.md)
 - **自己构建**：工具链 JDK 25、Gradle wrapper、Node 24 + pnpm 与 Windows 自带的 `csc.exe`（.NET Framework 4.8），无需 .NET SDK / Android SDK。打包流水线、payload 清单与发布检查表见 [docs/release.md](docs/release.md)。
-- **版本记录**：[v0.7.0 更新说明](docs/release-notes-v0.7.0.md) · [v0.6.3 更新说明](docs/release-notes-v0.6.3.md) · [v0.6.2 更新说明](docs/release-notes-v0.6.2.md) · [v0.6.0 更新说明](docs/release-notes-v0.6.0.md) · [全部 Releases](https://github.com/azkbzxf/spw-folia/releases)
+- **版本记录**：[v1.0.0 更新说明](docs/release-notes-v1.0.0.md) · [v0.7.0 更新说明](docs/release-notes-v0.7.0.md) · [v0.6.3 更新说明](docs/release-notes-v0.6.3.md) · [v0.6.2 更新说明](docs/release-notes-v0.6.2.md) · [v0.6.0 更新说明](docs/release-notes-v0.6.0.md) · [全部 Releases](https://github.com/azkbzxf/spw-folia/releases)
 - **问题反馈**：[GitHub Issues](https://github.com/azkbzxf/spw-folia/issues) · 交流群：**1075038382**。反馈问题时请附 SPW 版本、插件版本与复现步骤。
 
 只读取播放状态与当前歌曲 / 歌词 / 封面，不写入音乐库；插件自身不开 HTTP 服务，也不做后台请求。唯一的网络请求来自 Beta 模组系统：打开模组市场时读取市场清单，并自动下载已安装模组的更新包（或在你点「安装」时下载所选模组的那一个 zip）。完整的数据访问与存储方式见 [docs/mod-system.md](docs/mod-system.md) 与 [docs/runtime-requirements.md](docs/runtime-requirements.md)。

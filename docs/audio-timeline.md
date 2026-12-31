@@ -1,6 +1,6 @@
 # 音频分析与播放时间线
 
-> 插件 v0.7.0 / 上游 Folia 0.8.6。本文是音频链路与播放时钟的**实现契约**：原生分析器的公共 API 与文件集、
+> 插件 v1.0.0 / 上游 Folia 0.8.6。本文是音频链路与播放时钟的**实现契约**：原生分析器的公共 API 与文件集、
 > 频谱算法与标定口径、Kotlin 时间线的锚点模型、与 SPW `PlaybackExtensionPoint` 的接线。
 >
 > 字段级协议见 [`docs/protocol.md`](protocol.md) §5（宿主 ↔ 页面）与 §1（插件 → 宿主 `state`）——本文不重复
@@ -211,8 +211,9 @@ byte = clamp( (20*log10(mag) + 100) / 70 * 255 , 0, 255 )
 ### 5.1 文件与集成
 
 - 单文件 `poc/audio/kotlin/dev/spw/folia/PlaybackTimeline.kt`（package `dev.spw.folia`，纯 JDK/Kotlin stdlib，
-  无协程依赖）。插件里有同内容副本 `spw-folia/src/main/kotlin/dev/spw/folia/PlaybackTimeline.kt`（两份当前
-  `diff` 为空，改动要同时落两处）。
+  无协程依赖）。插件里另有 `spw-folia/src/main/kotlin/dev/spw/folia/PlaybackTimeline.kt`：它在基线之上带有
+  issue #16 的陈旧 paused 自愈，以及本节描述的「只有时钟真的推进才报 `INTERPOLATED`」的线上语义。
+  对外发布以插件副本为准；通用算法改动要同时落两处，插件专属语义不要倒灌进纯算法基线而不补测试。
 - 无 Gradle 也可构建：`poc/audio/build-kotlin.sh` 用 Gradle 缓存里的 `kotlin-compiler-embeddable` 编译，
   `./run-tests.sh` 跑全部测试。
 
@@ -256,12 +257,16 @@ class TimelineController(timeline: PlaybackTimeline = PlaybackTimeline(),
 
 - **锚点 + 外推**：每次 `onPositionUpdated(p)` 记 `(anchorPos=p, anchorNanos=now)`；
   `currentTime = anchorPos + clamp(now-anchor, 0, maxExtrapolationMs) * rate`。`maxExtrapolationMs=2500` 防止
-  回调断更后无限外推；seek 未确认前外推值不超过 seek 目标。
-- **暂停/缓冲/结束停住**：`!playing || buffering || ended` 时返回锚点值，`source=ANCHORED`；否则
-  `INTERPOLATED`。
-- **seek**：`onSeekTo(target)` 立即乐观锚定 target；`seekAckWindowMs=2500` 内，`|pos-target| ≤
-  seekToleranceMs (1500)` 的更新算确认；与 seek 前位置相差 ≤ `hardDriftMs` 的是滞后旧包（记
-  `staleUpdatesIgnored`，不让时间倒流）；既不是旧包也不在容差内 → 认为 seek 落到别处，直接接受；超时也接受。
+  回调断更后无限外推。
+- **暂停/缓冲/结束停住**：`!playing || buffering || ended` 时返回锚点值，`source=ANCHORED`。
+  **`source=INTERPOLATED` 的语义是「此刻真的在按速率推进」**：外推撞上 `maxExtrapolationMs` 封顶、或位置被
+  `duration` 夹住时同样报 `ANCHORED`（即使宿主仍说在播）。页面把 `PLAYING` 当作自行外推的许可，
+  所以冻结时继续报 `INTERPOLATED` 会让页面在两次 250 ms 时钟刷新之间前进、再被下一次权威位置拉回，
+  整幅画面就在相邻两帧之间来回抽搐。
+- **seek**：`onSeekTo(target)` 立即乐观锚定 target，并**继续按播放速率从 target 外推直到确认到达**（不能把
+  位置钉在 target 上不动 —— 那会制造上面那种「PLAYING 却冻结」的逐帧回跳）。`seekAckWindowMs=2500` 内，
+  `|pos-target| ≤ seekToleranceMs (1500)` 的更新算确认；与 seek 前位置相差 ≤ `hardDriftMs` 的是滞后旧包
+  （记 `staleUpdatesIgnored`，不让时间倒流）；既不是旧包也不在容差内 → 认为 seek 落到别处，直接接受；超时也接受。
 - **漂移**：残差 = 权威位置 − 外推位置。`|r| ≤ softDriftMs(120)` 直接重锚（常态）；`120–800` 部分修正
   `predicted + r*0.25`（防跳变，记 `softCorrections`）；`> 800` 硬重锚（记 `hardSnaps`）。
 - **变速**：`rateLearning` 用相邻两次位置更新算 `Δpos/Δwall`，只取跨度 300–5000 ms 且期间连续播放的样本，
@@ -300,9 +305,14 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
 
 - **曲目时长**：`onBeforeLoadLyrics` / `onAfterLoadLyrics` 收到 `MediaItem` 时 `adoptMediaItem()`；换曲调
   `controller.onTrackChanged(item.duration, controller.positionMs())`，同一首只更新时长时调 `onDurationChanged()`。
-- **喂给宿主**：`snapshot()` 组装 `PlaybackSnapshot(posMs, durationMs, playing, rate)`（`posMs` 取
-  `controller.positionMs()` 实时值，`durationMs` 优先 `MediaItem.duration`），由 `FoliaHostBridge` 的 100 ms
-  定时器（`STATE_PERIOD_MS = 100`）写成 `{"t":"state",…}`。
+- **喂给宿主**：`snapshot()` 取 `controller.timeline().snapshot()` 的**实时**快照组装
+  `PlaybackSnapshot(posMs, durationMs, playing, rate)`（`durationMs` 优先 `MediaItem.duration`）。
+  **线上 `playing` 的语义是「时钟此刻真的在推进」**：取 `timelineSnapshot.source == TimeSource.INTERPOLATED`，
+  不是宿主的原始播放布尔值（缓冲、外推封顶、曲尾夹紧时为 `false`）。`FoliaHostBridge` 的 100 ms 定时器
+  （`STATE_PERIOD_MS = 100`）把它写成 `{"t":"state",…}`。
+- **状态变化即时下发**：`onIsPlayingChanged` / `onSeekTo` / `onStateChanged` 回调里调用
+  `bridge.requestStateNow()`，把最新 state 立刻排进同一个单线程泵（不等下一个 100 ms tick）。否则暂停/恢复
+  最多晚 100 ms 才到页面，期间页面仍按旧的 `PLAYING` 外推，随后被迫倒回几十到上百毫秒。
 - **性能约定**：60 FPS 循环里只调 `positionMs()`（一次加锁计算），别在帧循环里做别的重活。发 state 用
   `positionMs()` 而不是 `snapshot().positionMs`（后者是上一次回调时的快照）。
 
@@ -375,7 +385,7 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
 | `poc/webview/host/audio/*.cs` | **宿主实际编译的五份副本**，改算法时与 `poc/audio/native/` 同步 |
 | `poc/webview/host/AudioProvider.cs` | 宿主音频接缝：`LoopbackAudioProvider` / `SyntheticAudioProvider`（呼吸兜底）/ `StdinAudioProvider`（调试注入）+ `AudioRouter`（`audioMode`） |
 | `poc/audio/kotlin/dev/spw/folia/PlaybackTimeline.kt` | 时间线单文件（`PlaybackTimeline` + `TimelineController` + 回调接口） |
-| `spw-folia/src/main/kotlin/dev/spw/folia/PlaybackTimeline.kt` | 插件内的同一份（`diff` 应为空） |
+| `spw-folia/src/main/kotlin/dev/spw/folia/PlaybackTimeline.kt` | 插件实际使用的副本：基线 + issue #16 自愈 + §5.3 的时钟推进语义（单元测试在 `spw-folia/src/test/.../ClockContinuityTest.kt`） |
 | `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlaybackExtension.kt` | 与 SPW `PlaybackExtensionPoint` 的接线、曲目/封面/歌词回调 |
 | `poc/audio/src/spwfolia/**` | Kotlin 侧镜像：`FoliaAudioState.kt`、`SharedAudioRing.kt`（`SpectrumReader`）、`probe/HostPlaybackProbe.kt`（未接线，§7） |
 | `poc/audio/tests/**` | `PlaybackTimelineTest` / `SpectrumReaderTest` / `HostPlaybackProbeTest`（`main()` 断言式，`run-tests.sh` 驱动） |
