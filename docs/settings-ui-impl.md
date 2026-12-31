@@ -111,7 +111,7 @@ pnpm build           # = vite build，产物在 dist/
   渲染了、在 DOM 里、`aria-expanded` 也翻了，就是一个像素都点不到（issue #21：字幕页每个下拉
   「点了没反应」）。100 的依据：Folia 页面内容的层叠上限是 `z-20`（画布 `z:-1`），100 仍盖得住
   画面，而 200 以上的浮层全部回到窗口上方。`app.css` 里那组 `214748xxxx` 是**容器内部**的次序，
-  相对关系不受影响。回归由 `packaging/tools/verify-select-layers.mjs` 守住。
+  相对关系不受影响。修改层叠值时请手动验证下拉菜单与设置窗口的点击命中。
 
 ### 3.3 桩模块（`src/stubs/`，按 Folia 源码形状实现、只实现被导入的 API）
 
@@ -345,9 +345,7 @@ IndexedDB，下次开窗口直接贴出来 —— 贴进的是**上游那只 Map
 | `cached` | 当前显示「磁盘恢复图」的格子数；**static 模式恒 0** |
 | `pending` | 还没有图、也还没在造图的**样式格**数（随机格不计）；**static 模式恒 0** |
 
-验收：手工观察货架的三态（实时版 → 磁盘恢复图 → 造图中）与切换是否即时；原独立门禁
-`verify-preview-animation-switch.mjs` 已于 v0.4.18 删除（该开关自 v0.4.16 起未变动，
-门禁只留本次改动相关的范围，见 `packaging/tools/verify-all.mjs` 头部）。
+验收：手工观察货架的三态（实时版 → 磁盘恢复图 → 造图中）与切换是否即时。
 
 #### 4.1.5 「模组」分区：入口从播放页搬到配置页（issue #23 配置页入口）
 
@@ -421,8 +419,8 @@ composition。Folia 0.7.25 给 `TemperaTuning` 新增 `depthOfField` / `depthPan
 - 树里有、本 build 的默认值里没有的样式，原样带过 —— 更新版本的页面或改过的 build 不能因为本 build
   不认识那个键就丢数据。
 
-该文件**刻意做成纯函数**（无 import、无副作用），好让 Node 侧工具与门禁直接加载它、驱动真实的
-合并逻辑（`verify-tuning-merge.mjs` 已删，纯函数这一约束仍然有效：它让合并逻辑可被任意脚本驱动）。
+该文件**刻意做成纯函数**（无 import、无副作用），好让 Node 侧工具直接加载它、驱动真实的
+合并逻辑（纯函数这一约束仍然有效：它让合并逻辑可被任意脚本驱动）。
 
 ### 4.3 歌词样式的选择与「记住上一次」
 
@@ -449,7 +447,7 @@ composition。Folia 0.7.25 给 `TemperaTuning` 新增 `depthOfField` / `depthPan
 `mod:` 时回落 classic，而 `ObsBrowserSourceApp` 按 config **签名**去重 —— 之后推一份内容相同的
 config 不会触发重新渲染。所以 `useConfigPublisher` 在模组尚未注册时先发**内置回落样式**，
 `modsReady` 后再发真正的 `mod:`：签名变了，播放页才会重画。少了任何一半，重启后记住的模组样式
-都会静默变回内置样式（真机用例 `verify-real-mods.mjs` 的 `START_MODE`）。
+都会静默变回内置样式。
 
 **两个来源的可信度不同（`model/styleMemory.ts`）。** `mods` / `settings` **事件**是权威的（空数组
 表示用户把模组全卸了）；`window.__SPW_FOLIA_MODS__.mods` 这个全局是 Shim 激活流程的中间状态，
@@ -584,16 +582,8 @@ config 不会触发重新渲染。所以 `useConfigPublisher` 在模组尚未注
 `web/` 的组装（`packaging/tools/stage-web.mjs`：preview.html 生成、剥开屏、preview-shim 注入、
 本地安装同样走这条流程）见 [`docs/live-preview-iframe.md`](live-preview-iframe.md) §9。
 
-设置岛自己的验收入口：
-
-- `packaging/tools/verify-all.mjs` —— 按改动范围跑门禁（`--all` 跑全部；未选中的项显示为 SKIP 并给出原因）。
-- `packaging/tools/verify-click-zones.mjs` —— 点击分区 / 幽灵层（DOM 契约、命中、拖动、控件不被抢）。
-- `packaging/tools/verify-layout.mjs` —— 打包产物端到端（`consoleErrors=0`、canvases、货架格数）。
-- `packaging/tools/verify-live-settings-payload.mjs` —— 设置树单行载荷。
-- `packaging/tools/verify-playback-bar-switch.mjs` —— 「显示播放条」开关。
-- `poc/settings-ui/scripts/host-ui-check.mjs` —— chrome/ESC/指针命中契约。
-- `poc/settings-ui/scripts/diag-real-preview.mjs` —— 真机预览断言（清单见
-  [`docs/live-preview-iframe.md`](live-preview-iframe.md) §10）。
+手动验收设置岛：真实宿主中打开设置页无白屏，四个 tab 可切换，下拉菜单与设置窗口可点击命中，
+左侧预览为真实渲染且无 splash，货架格数与样式列表一致，ESC 先关面板再关窗口。
 
 ## 11. 已知限制
 

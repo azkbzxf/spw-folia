@@ -133,7 +133,7 @@ twgl.js），它们没有进入分发的 bundle，但仍在依赖清单里。
   DPI/多屏、透明与穿透、开屏与截图。
 - **设置岛**（`poc/settings-ui/`，React）：设置界面与大预览。它复用 Folia 的组件（受 AGPL 约束），
   但插件侧的组织、注入协议与适配层是本项目代码。
-- **WASAPI 环回音频分析**（`poc/audio/native/*.cs`）：我们自己的干净实现，从系统环回采集到
+- **WASAPI 环回音频分析**（`poc/webview/host/audio/*.cs`）：我们自己的干净实现，从系统环回采集到
   FFT 频谱与节拍，**没有使用任何第三方音频库**（没有 NAudio，也没有 FFTW）。
   这些源文件带 `SPDX-License-Identifier: MIT` 头，MIT 正文见包内 `licenses/AUDIO-MIT.txt`。
   注意：它被编译进以 AGPL-3.0 分发的宿主 exe，所以**分发出去的二进制是 AGPL-3.0**；

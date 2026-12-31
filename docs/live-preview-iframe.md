@@ -210,22 +210,8 @@ spw-folia 的两条约束**必须由 `stage-web.mjs` 的硬闸守住**（grep �
 `.h-full{height:100%}` 就 throw）。判断「预览框尺寸/布局不对」**先量产物 CSS**，不要先怀疑 iframe
 的 `height` 或 WebView2 缩放。
 
-## 10. 验收
+## 10. 手动验收
 
-- `packaging/tools/verify-layout.mjs` —— 打包件真机：`previewHasNoSplash` + 样式缩略图。
-
-> v0.4.18：`verify-splash-gates.mjs` 与 `verify-splash-browser.mjs` 已删除 —— splash 契约自 v0.4.8
-> 起未再变动，`stage-web.mjs` 里的同名断言（`assertIndexHtmlKeepsSplash` /
-> `assertPreviewHtmlHasNoSplash`）每次构建都在跑，重复的独立脚本只增加了门禁的运行时间。
-> 需要它们时从 Git 历史取回（`git show v0.4.17:packaging/tools/verify-splash-gates.mjs`）。
-- `poc/settings-ui/scripts/diag-real-preview.mjs` —— 真机、真实宿主、模拟插件 track/lyrics，
-  17 项断言：overlay open、iframe mounted、ready、config delivered、shim live、真实 song/lyrics、
-  `iframe config === player config`、真实 clock 跟随 host posMs、frames 渲染、透明标记到父级与
-  iframe config、棋盘格 chip、暂停冻结子帧时钟、恢复后时钟前进、字体 tab 已无「预览文本」、
-  切 tab 后预览继续渲染。
-
-  ```bash
-  cd poc/settings-ui && npx --no-install vite build
-  cd ../.. && node packaging/tools/stage-web.mjs --out .tmp-verify/web --report .tmp-verify/report.json
-  cd poc/settings-ui && node scripts/diag-real-preview.mjs
-  ```
+打开设置面板的「歌词样式」页：左侧大预览应显示真实歌曲与真实歌词画面（无占位歌、无开屏 splash），
+样式缩略图正常加载，暂停时预览冻结、恢复后继续跟随播放时钟。`stage-web.mjs` 在每次构建时都会
+检查 `index.html` 保留 splash 入口且 `preview.html` 不含 splash。

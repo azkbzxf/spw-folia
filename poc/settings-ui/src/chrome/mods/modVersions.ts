@@ -2,8 +2,8 @@
  *
  * 两个消费者：`modCatalog.ts` 的兼容性提示（`isFoliaCompatible`）与 `modUpdates.ts` 的自动更新判定。
  * 「版本号怎么比」「区间怎么判」只能各有一份实现 —— 否则提示说一套、更新判定说另一套。
- * 独立成文件还有一个工程上的理由：Node 24 可以原样执行无依赖的 `.ts`，门禁
- * （`poc/settings-ui/scripts/check-mod-update.mjs`）不用打包就能驱动这些规则。
+ * 独立成文件还有一个工程上的理由：Node 24 可以原样执行无依赖的 `.ts`，工具脚本不用打包就能
+ * 驱动这些规则。
  *
  * `compareModVersions` 与上游 Folia `src/mods/market/marketModel.ts` 的 `compareModVersions` 同语义：
  *   - 只看开头的 `x.y.z` 三段十进制数字（`0.8.2-beta1` 按 `[0,8,2]`）；

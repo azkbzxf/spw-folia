@@ -14,8 +14,8 @@
  * the default as a whole — never be spread element-wise, or the user's images would be padded by the
  * default `[]`.
  *
- * Pure on purpose (no imports, no side effects) so `packaging/tools/verify-tuning-merge.mjs` and any
- * other Node-side tool can load this file directly and drive the real merge logic.
+ * Pure on purpose (no imports, no side effects) so any Node-side tool can load this file directly
+ * and drive the real merge logic.
  */
 
 /** One style's (or one background's) tuning bag: flat scalars plus the occasional array. */

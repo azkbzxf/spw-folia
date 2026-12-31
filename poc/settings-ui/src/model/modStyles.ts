@@ -2,18 +2,16 @@
  *
  * ## 为什么必须有这个文件（而不是往 styles.tsx 里加几行）
  *
- * 上游 Folia 的样式清单在本仓库里被**四道**闸门同时钉住，任何一道被模组样式污染都会立刻炸：
+ * 上游 Folia 的样式清单在本仓库里被几条不变量同时钉住，任何一条被模组样式污染都会立刻炸：
  *
  *   1. `model/styles.tsx:318-333` —— 模块加载期 throw：`STYLE_ENTRIES` 与 `STYLE_MODE_SHELF_ORDER`
  *      必须一一对应且同序。只加一侧 ⇒ **打开设置页白屏**（岛没有 ErrorBoundary）；
- *   2. `scripts/check-style-sync.mjs:429-437 / :479-483` —— 会主动报错「styles.tsx 多出样式」
- *      「StyleMode 联合多成员」，而它已挂进 `vite build`（`vite.config.ts:159-193`）；
- *   3. `vite.config.ts:122-136` 的 `requireStyleThumbs` —— `STYLE_MODES` 每一项都要求
+ *   2. `vite.config.ts:122-136` 的 `requireStyleThumbs` —— `STYLE_MODES` 每一项都要求
  *      `dist/thumbs/<id>.jpg` 存在，模组没有缩略图，构建直接 throw；
- *   4. `packaging/tools/verify-layout.mjs:263` —— 货架格数必须等于 `expectedStyles.length + 1`，
- *      而 `expectedStyles` 是 stage-web 用正则从 `STYLE_ENTRIES` 里抠出来的。
+ *   3. 货架格数必须等于 `expectedStyles.length + 1`，而 `expectedStyles` 是 stage-web 用正则从
+ *      `STYLE_ENTRIES` 里抠出来的。
  *
- * 所以模组样式**一个字节都不碰**上面那四份清单，而是走这个文件：一份独立的、运行期才出现的
+ * 所以模组样式**一个字节都不碰**上面这几份清单，而是走这个文件：一份独立的、运行期才出现的
  * 清单，只由「已装且启用的模组 + 它们注册的 visualizer」决定。
  *
  * ## 数据从哪来
@@ -31,7 +29,7 @@
  * ## 与 `StyleMode` 的关系
  *
  * `ModStyleMode` 是**并列**类型，不是 `StyleMode` 的成员：`StyleMode` 是上游闭集（`settings.ts:55-75`），
- * 一旦并进 `mod:`，`check-style-sync.mjs` 立刻报「联合多成员」。两者在货架上并成 `ShelfValue`
+ * 不能把 `mod:` 并进 `StyleMode`。两者在货架上并成 `ShelfValue`
  * （`shelfShared.tsx`），在 publisher 处由字符串直接通过（上游 `VisualizerMode` 本来就是开放 string，
  * `work/folia/folia-major-main/src/types.ts:141-142`）。
  */
@@ -40,7 +38,7 @@ import type { ShelfValue } from './shelfShared';
 /** `mod:<modId>:<vizId>` —— 上游 `appendVisualizerEntry` 生成的 host mode 形态。 */
 export type ModStyleMode = `mod:${string}`;
 
-/** `mod:` 前缀的唯一拼写处（`check-style-sync.mjs` 之外只有这里能出现它）。 */
+/** `mod:` 前缀的唯一拼写处。 */
 export const MOD_STYLE_PREFIX = 'mod:';
 
 const MOD_STYLE_RE = /^mod:([^:]+):(.+)$/;

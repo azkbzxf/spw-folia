@@ -1,6 +1,6 @@
-/* The 17 lyric styles in Folia's shelf order (each entry's `order` ascending), with the real settings
+/* The 20 lyric styles in Folia's shelf order (each entry's `order` ascending), with the real settings
  * panel its registry entry renders and the beat effects it declares. Only the panels are reused; the
- * style previews are static frames captured from the real renderers (poc/webview/server/out/styles). */
+ * style previews are static frames captured from the real renderers. */
 import React from 'react';
 import {
     CappellaSettingsPanel,

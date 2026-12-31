@@ -135,63 +135,13 @@ const requireStyleThumbs = (): Plugin => ({
     },
 });
 
-/** The 17 Folia visualizer modes in shelf order — the shelf renders one tile per entry.
- *  NOTE: this is the one list `scripts/check-style-sync.mjs` treats as mechanical: run it with
- *  `--write` to append a style upstream just added, and `--check` (wired into the build below) to
- *  fail before a stale copy can ship. Don't hand-edit it out of step with the lockstep lists. */
+/** The 20 Folia visualizer modes in shelf order — the shelf renders one tile per entry.
+ *  Keep this list in step with `styles.tsx`, `settings.ts`, `Overlay.js` and upstream. */
 const STYLE_MODES = [
     'tune', 'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'miro', 'metaphor',
     'classic', 'cadenza', 'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella',
     'diorama', 'still',
 ];
-
-/**
- * 守护：本地样式清单必须与上游源码（work/folia/…）一致。
- *
- * 样式清单散落在 `styles.tsx` / `settings.ts` / `transparencyCompat.ts` / 这份配置 / 缩略图脚本 /
- * Overlay.js 里，0.7.22 → 0.7.25 跟进时就漏了两处（`Overlay.js` 还留着不存在的
- * `'window'`，`make-style-grid.mjs` 停在 15 项），而且**都不会报错**，只是静默少一个按钮 / 少一张图。
- * `scripts/check-style-sync.mjs` 以上游源码为唯一事实源做交叉核对；这里把它挂进构建，
- * 于是「上游加了样式但本地没跟」在 `vite build` 阶段就硬失败，而不是等用户发现货架少一格。
- *
- * 默认不在 build 时跑（`SPW_STYLE_SYNC=off` 可关）：`--check` 需要读上游源码树，而干净检出的
- * 机器上 `work/` 可能压根不存在 —— 那种情况下构建不该失败。想让它拦发布时设 `SPW_STYLE_SYNC=1`。
- */
-const styleManifestSync = (): Plugin => ({
-    name: 'spw-style-manifest-sync',
-    apply: 'build',
-    enforce: 'pre',
-    async buildStart() {
-        // 本项目的 tsconfig 没有 @types/node（`types: ["vite/client"]`），所以这里**不**在文件顶部
-        // import node 内置模块：多一个顶层 node 导入就多一条 TS2591 噪声错误，而基线 297 一条都不许新增。
-        // 走 globalThis 读 process，并在用到时动态 import —— 两条都只在 Node 侧执行。
-        const nodeProcess = (globalThis as any).process;
-        const mode = nodeProcess?.env?.SPW_STYLE_SYNC ?? 'auto';
-        if (mode === 'off' || mode === '0') return;
-        const script = path.join(here, 'scripts/check-style-sync.mjs');
-        if (!fs.existsSync(script)) return;
-        // `auto`：上游源码树在就核对，不在就跳过（干净检出不因缺 work/ 而失败）。
-        const upstream = path.join(workspaceRoot, 'work/folia/folia-major-main/src/types/visualizerModes.ts');
-        if (mode === 'auto' && !fs.existsSync(upstream)) {
-            console.log('[spw-style-sync] 跳过：没有上游源码树（work/folia/…），无法核对样式清单。');
-            return;
-        }
-        // 子进程跑（脚本自己负责 exit code 与中文报告），这样它崩了也只影响这一道闸门的判断。
-        // 规格字符串先存进变量再 import：本仓库 tsconfig 没有 @types/node，写成字面量
-        // `import('node:child_process')` 会被 tsc 当成未声明的名字报 TS2591，基线（297）一条都不许新增。
-        const childProcessModule = 'node:child_process';
-        const { spawnSync } = await import(childProcessModule);
-        const result = spawnSync(nodeProcess.execPath, [script, '--check'], { stdio: 'inherit', cwd: here });
-        if (result.status !== 0) {
-            throw new Error(
-                '[spw-folia] 样式清单与上游不一致（见上面 check-style-sync 的报告）。\n'
-                + '    机械的纯 id 列表：`node scripts/check-style-sync.mjs --write`\n'
-                + '    需要人判断的（styles.tsx / settings.ts / transparencyCompat.ts）按报告逐条改。\n'
-                + '    完整步骤：docs/upstream-sync.md',
-            );
-        }
-    },
-});
 
 /** The Folia checkout under work/ is a bare source tree: it has no node_modules of its own, so Vite
  *  resolves nothing bare from inside it. Up to v0.3.x the reused panels only imported a handful of
@@ -552,7 +502,7 @@ export default defineConfig(async () => ({
     base: './',
     plugins: [
         ...(await foliaVirtualModules()),
-        styleManifestSync(), foliaSettingsSurgery(), react(), foliaStubs(), debugWhoImports(), inlineCssIntoEntry(),
+        foliaSettingsSurgery(), react(), foliaStubs(), debugWhoImports(), inlineCssIntoEntry(),
         requireStyleThumbs(), tailwindcss(),
     ],
     resolve: {

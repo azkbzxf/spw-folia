@@ -13,8 +13,7 @@ Full source code: this repository. The release artifact contains:
 - `web/settings/` — settings UI island. Source: `poc/settings-ui/`. Build: `pnpm build`
   (Vite, React, imports Folia components from the Folia source checkout).
 - Kotlin plugin (spawns the host helper, feeds playback state): `spw-folia/`.
-- Packaged web subset staging: `packaging/tools/stage-web.mjs` plus the dependency report
-  `poc/webview/server/out/offline-report.json`; native assembly: `packaging/build-package.sh`.
+- Packaged web subset staging: `packaging/tools/stage-web.mjs`; native assembly: `packaging/build-package.sh`.
 
 ## Folia web assets (`web/`)
 

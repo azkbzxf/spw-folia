@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicReference
  * instance finds it through [get] and asks it for protocol snapshots.
  *
  * Position: the Workshop API only pushes `onPositionUpdated` at ~1 Hz. All callbacks feed
- * [TimelineController] (poc/audio drop-in, measured 2.95 ms mean error on a 1 Hz feed) which
+ * [TimelineController] (measured 2.95 ms mean error on a 1 Hz feed) which
  * interpolates with a monotonic clock, handles pause/seek/rate/buffering/track changes, and exposes
  * a smooth position for the 100 ms state pump.
  */

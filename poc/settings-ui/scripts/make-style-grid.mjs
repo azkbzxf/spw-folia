@@ -61,9 +61,8 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 /**
  * The 20 lyric modes in shelf order.
  *
- * Kept as a plain literal on purpose: `check-style-sync.mjs` treats it as one of the mechanical id
- * lists (it diffs it against upstream's BUILTIN_VISUALIZER_MODES and can `--write` it), so the exact
- * shape stays machine-patchable.
+ * Kept as a plain literal on purpose so it stays easy to update together with upstream's
+ * BUILTIN_VISUALIZER_MODES.
  */
 const MODES = [
     'tune', 'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'miro', 'metaphor',
@@ -95,8 +94,7 @@ const KIT = {
 /**
  * The shelf, verbatim from its SSOT: `src/model/styles.tsx` `STYLE_ENTRIES` (`mode`, `order`,
  * `labelFallback`), sorted by `order` the way the shelf renders them. Parsed rather than duplicated so
- * a style added upstream cannot be silently missing here — the same reason `check-style-sync.mjs`
- * treats that file as authoritative for the style list.
+ * a style added upstream cannot be silently missing here — that file is authoritative for the style list.
  */
 const readShelf = () => {
     const file = resolve(SETTINGS_ROOT, 'src/model/styles.tsx');
@@ -128,8 +126,8 @@ const readShelf = () => {
 
 const shelf = readShelf();
 
-// The two lists must agree, in order: `MODES` is what check-style-sync diffs against upstream, the
-// parsed shelf is what actually gets drawn (Chinese labels + shelf order). If someone adds a style to
+// The two lists must agree, in order: `MODES` mirrors upstream, the parsed shelf is what actually
+// gets drawn (Chinese labels + shelf order). If someone adds a style to
 // one and not the other, fail here instead of shipping a grid that silently disagrees with the shelf.
 const parsedModes = shelf.map(entry => entry.mode);
 if (parsedModes.join(',') !== MODES.join(',')) {
@@ -137,7 +135,7 @@ if (parsedModes.join(',') !== MODES.join(',')) {
         'src/model/styles.tsx STYLE_ENTRIES and this script\'s MODES disagree\n'
         + `  styles.tsx (by order): ${parsedModes.join(',')}\n`
         + `  MODES                : ${MODES.join(',')}\n`
-        + '  Fix whichever is behind (check-style-sync.mjs --write keeps MODES in step with upstream).',
+        + '  Fix whichever is behind and re-check both lists against upstream.',
     );
 }
 

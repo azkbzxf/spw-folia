@@ -372,8 +372,7 @@ class FoliaDiagnosticsTest {
      * The real install path on every default Windows profile contains a space
      * (`...\Salt Player for Windows\...`), so this is not an edge case: it is the normal case.
      * Asserting on the list (rather than spawning Explorer) makes the regression a build failure
-     * instead of a support report. The on-machine landing point is covered separately by
-     * `.scratch/probing/` (Shell.Application LocationURL), which is where that behaviour belongs.
+     * instead of a support report. The on-machine landing point still needs a manual check in real SPW.
      */
     @Test
     fun `open log folder keeps the select switch and the path in separate arguments`() {

@@ -270,7 +270,6 @@ const App: React.FC<AppProps> = ({ injected }) => {
              * click through the desktop and hit an invisible button. This is the cost of hiding the
              * capsule: passthrough now has exactly two mouse escapes (the top-right gear, and the
              * 「出现问题」 button when enabled) plus the global hotkeys Ctrl+Alt+B / Ctrl+Alt+Shift+G.
-             * `docs/lessons.md` §4 records the trade.
              *
              * Not gated on `visible`: the capsule fades (`opacity:0`) on chrome idle but stays laid
              * out and stays a hit target by design — passthrough is the only thing that removes it. */
@@ -382,7 +381,7 @@ const App: React.FC<AppProps> = ({ injected }) => {
      *
      * 所以穿透期间把「空闲」这条路径整个停掉：`chromeVisible` 恒为 true，齿轮（以及启用时的
      * 「出现问题」按钮）一直画在屏幕上、一直在热区里。透明确实不想要 chrome 时用户仍可用热键退出穿透
-     * （`docs/lessons.md` §4：任何限制输入的 UI 状态必须常驻「热键 + 可见控件」双通道）。
+             * （任何限制输入的 UI 状态都必须常驻「热键 + 可见控件」双通道）。
      *
      * 依赖里带 `state.mousePassthrough`：进出穿透都要重新起停这个计时器，否则退出后第一次淡出会用
      * 穿透期间残留的旧状态。 */

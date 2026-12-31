@@ -13,8 +13,7 @@
 `HostForm.cs`（窗口、WebView2、15 ms tick、stdin 循环、截图、注入）、`AudioProvider.cs`
 （合成 / stdin / WASAPI 三种 provider 的路由）、`DpiSupport.cs`（DPI 与父进程 PID）、
 `MonitorSupport.cs`（多屏）、`SplashBridge.cs`（开屏时序）、`Shim.js`、`Overlay.js`、
-`PreviewShim.js`、`build.sh`。音频分析器来自 `poc/audio/native/`，编译期复制进
-`poc/webview/host/audio/` 一起编译。
+`PreviewShim.js`、`build.sh`。音频分析器源码位于 `poc/webview/host/audio/`，随宿主一起编译。
 
 ---
 
@@ -294,16 +293,6 @@ WebView2 就按那个极小的客户区布局，Folia 画进一张邮票；同�
 - 视口 < 64 px 自动重下发几何 + reload（§6）。
 - 诊断只走 stderr 与 `log` 行，绝不在协议流里塞非 JSON。
 
-复现插件 spawn 形态的 harness 是 `poc/webview/host/repro/JavaSpawner.java`：它按
-`FoliaHostBridge` 的参数原样启动打包产物，从 stdin 发 `hello` / `settings` / `config` 与 100 ms
-`state`，然后读 stdout。用 `java.exe` 与 `javaw.exe` 各跑一遍是这条链路的回归方式：
-
-```bash
-cd poc/webview/host/repro && javac -encoding UTF-8 JavaSpawner.java
-cd /d/输出目录/spw-folia
-"C:/Program Files/Java/jdk-25.0.2/bin/javaw.exe" -cp poc/webview/host/repro JavaSpawner packaging/native/spw-folia-host.exe packaging/web packaging/out/repro-javaw.log --settings --duration-ms 9000
-```
-
 ---
 
 ## 10. 诊断
@@ -335,17 +324,5 @@ cd /d/输出目录/spw-folia
 - 一个 user-data 目录对应一个 WebView2 profile；并发跑多个实例必须给不同的 `--user-data-dir`。
 - 页面必须完全离线（无外部网络请求）。找不到 WebView2 Runtime 只能退 3，宿主无法代装。
 
----
-
-## 12. 验证工具
-
-| 入口 | 用途 |
-| --- | --- |
-| `node packaging/tools/verify-layout.mjs` | 打包产物冒烟：设置岛首开、`open-settings` / `close-settings` 往返、ESC 一次关面板 / 两次关窗、退出码 0、0 console error、截图。 |
-| `node packaging/tools/verify-all.mjs` | 发布前总门禁（静态契约 + 真宿主套件）。 |
-| `node poc/webview/host/driver.mjs` | 协议 v1 驱动：spawn、发 `hello`/`settings`/`lyrics`/`track`、100 ms `state`、多位置截图、模拟 ESC、写报告。`--modes a,b,c` 可轮播 17 种样式。 |
-| `node poc/webview/host/run-demo.mjs` | 单跑宿主 + 桌面截图，确认真窗口存在。 |
-| `poc/webview/host/repro/JavaSpawner.java` | 复现插件的 spawn 形态（`java.exe` / `javaw.exe`）。 |
-
-打包布局、体积预算与 `native/` `web/` 在 `.spmod` 里的映射见 [`docs/release.md`](release.md)；
+打包布局、体积预算与 `native/` `web/` 在 `.spmod` 里的映射见 [`docs/release.md`](release.md)。
 宿主与 dll 的许可说明见 [`docs/licensing.md`](licensing.md)。

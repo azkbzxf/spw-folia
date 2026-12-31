@@ -43,11 +43,9 @@
  *     `pointer-events-none` track because upstream it is a *slide destination*, not a button. So a real
  *     `<button data-spw-chrome="mod-market-entry">` is laid over that end, transparent (the glyph
  *     underneath keeps floating — one glyph, not two), with Folia's own `hover:bg-black/20` wash.
- *  2. **`data-spw-chrome="player-background"` must stay on the circle.** `verify-click-zones.mjs:353`
- *     clicks it by that attribute and `verify-hit-region.mjs` reads the host's hot rect for it, but
- *     `SlideActionButton` takes no arbitrary props — so the attribute is stamped onto the circle it
- *     renders ([circleChromeRef] below). Stamping, not re-implementing: the gates then drive the real
- *     component, which is stronger than what they had before.
+ *  2. **`data-spw-chrome="player-background"` must stay on the circle.** Automation clicks it by that
+ *     attribute and the host reads the hot rect for it, but `SlideActionButton` takes no arbitrary
+ *     props — so the attribute is stamped onto the circle it renders ([circleChromeRef] below).
  *
  * ## Passthrough hides the whole control (and that costs an escape hatch)
  *
@@ -60,8 +58,7 @@
  *    the catcher keeps a clickable rectangle where nothing is painted (「点到一个看不见的按钮」).
  *
  * The remaining ways out of passthrough are the global hotkeys (`Ctrl+Alt+B`, `Ctrl+Alt+Shift+G`) and
- * the top-right gear, which stays visible and clickable in every mode. `docs/lessons.md` §4 records
- * this trade next to the other passthrough escape-hatch rules.
+ * the top-right gear, which stays visible and clickable in every mode.
  */
 import React, { useCallback, useEffect, useRef } from 'react';
 import { Command, SlidersHorizontal } from 'lucide-react';
@@ -129,17 +126,14 @@ const PlayerBackgroundControl: React.FC<PlayerBackgroundControlProps> = ({
     /**
      * Stamp `data-spw-chrome="player-background"` onto the circle `SlideActionButton` renders.
      *
-     * The attribute is a contract, not decoration: `verify-click-zones.mjs:353` does
-     * `document.querySelector('[data-spw-chrome="player-background"]').click()` and
-     * `verify-hit-region.mjs` asks the host whether the catcher's region covers that corner. Both keep
-     * working, and they now drive the real component instead of a copy of it.
+     * The attribute is a contract, not decoration: automation clicks the element by this attribute and
+     * the host asks whether the catcher's region covers that corner.
      *
      * **A callback ref, not an effect.** The first version used `useEffect` with no dep array, which
      * re-ran `root.querySelector` after EVERY commit of this component — and this component re-renders
      * on the chrome idle timer, on `open`, on `passthrough`, on every store field the page reads. That
-     * ran dozens of times per second during a style transition, and the measurable consequence was
-     * `verify-click-zones.mjs` losing monet's portrait hanger (M1/M2: `{"found":false}` after 15.6 s of
-     * polling): monet mounts that hanger asynchronously, and a synchronous query-and-set on every
+     * ran dozens of times per second during a style transition and starved monet's asynchronous portrait
+     * hanger mount (a probe polling for it timed out): a synchronous query-and-set on every
      * commit from a *sibling* component starved its mount. A callback ref runs exactly once per DOM node
      * identity, which is precisely the lifetime the attribute needs.
      */
@@ -177,8 +171,8 @@ const PlayerBackgroundControl: React.FC<PlayerBackgroundControlProps> = ({
              * `pointerdown`, and the switch's `aria-checked` never changed.
              *
              * Matching on the attribute instead of a second ref keeps this to one source of truth
-             * (`data-spw-chrome="player-background-panel"` is also what the hit-region reporter and
-             * `verify-click-zones.mjs` read). `closest` walks up from the real target, so a press on a
+             * (`data-spw-chrome="player-background-panel"` is also what the hit-region reporter reads).
+             * `closest` walks up from the real target, so a press on a
              * label/knob inside the row counts as inside too. */
             if (target instanceof Element && target.closest('[data-spw-chrome="player-background-panel"]')) return;
             if (root && target instanceof Node && root.contains(target)) return;

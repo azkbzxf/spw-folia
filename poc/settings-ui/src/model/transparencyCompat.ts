@@ -6,7 +6,7 @@
  * either fully opaque (glyphs, line art) or fully transparent — large semi-transparent plates
  * are not.
  *
- * Measured with the alpha probes (docs/archive/verification-v0.2.0.md):
+ * Measured with alpha probes:
  *  - `native`: the style leaves nothing but glyphs / line art on screen once Folia's own
  *    background renderer is switched off by `background.transparent` (alpha coverage < 24%).
  *  - `tuned`: the style has a full-screen or otherwise large semi-transparent layer that can be
@@ -90,7 +90,7 @@ const STYLE_COMPAT: Record<StyleMode, TransparencyCompat> = {
      * left), so no `transparentStyleTuning` override can rescue them — the same reasoning that makes
      * monet (`unsupported`, its portrait plate is the style) and lumiere on a light theme (the 94%
      * dark field) unsupported. **Not alpha-probe measured** (unlike the 0.7.22 table above): chosen
-     * conservatively pending a real render; see docs/archive/verification-v0.2.0.md for the method. */
+     * conservatively pending a real render. */
     machi: 'unsupported',
     nebbia: 'unsupported',
     /* 0.7.29 隐喻 (order 29.5): same reasoning as machi/nebbia — it is a three.js scene that paints the
@@ -190,7 +190,7 @@ export const transparentStyleTuning = (
             // issue #11 凝彩未完全适配透明窗口. The shots themselves are already clean once
             // `showBlocks` is off — the 35% paper wash, the screentone lattice and the whole
             // composition/`blocks` container all hang off that one switch (alpha-probe measured
-            // text-only, docs/archive/verification-v0.2.0.md). What that probe never covered are the
+            // text-only). What that probe never covered are the
             // layers that are NOT gated by it, and they are what still covers the desktop:
             //  - the closing poster (`buildTemperaCreditsPoster`): a full-bleed opaque tone ground
             //    plus opaque discs, built once the last paragraph ends. `buildConfig` now blanks the

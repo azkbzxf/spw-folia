@@ -36,11 +36,11 @@ import java.util.function.Consumer
  * `sync()` is `@Synchronized`, but a JVM monitor is reentrant for the same thread, so nothing
  * stopped it. On a real machine — where BOTH `config.json` and `diagnostics.json` were absent —
  * this produced **1450 nested calls over 559 s**, froze SPW's UI, and ended in
- * `failure.kind=TERMINATED_HANG` (see `dist/release/taken-down/v0.4.13-handoff/`).
+ * `failure.kind=TERMINATED_HANG`.
  *
- * ## Why the release gate missed it
+ * ## Why earlier checks missed it
  *
- * `verify-all.mjs` reported 10/10 green. Every suite drove the plugin against a machine whose
+ * Every check drove the plugin against a machine whose
  * `config.json` existed, so **the failure branch was never executed by any test**. Only real users
  * reached it. Hence: these tests drive that exact branch through a real [FoliaConfigSync] and a
  * [ConfigFileResolver] over a temp directory.

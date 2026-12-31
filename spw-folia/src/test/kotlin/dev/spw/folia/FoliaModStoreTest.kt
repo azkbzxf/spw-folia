@@ -24,13 +24,13 @@ import java.util.zip.ZipOutputStream
  * directory we meant to write into, a digest that is computed but never enforced. None of them throws
  * and none of them is visible in the UI — they just quietly do the wrong thing.
  *
- * Two habits from `docs/lessons.md` shape the whole file:
+ * Two habits shape the whole file:
  *
- *  - **§4.3 — real files, not a fake filesystem.** Every test below runs against a real directory
+ *  - **Real files, not a fake filesystem.** Every test below runs against a real directory
  *    from [TemporaryFolder], and one of them installs the actual sample archive the market serves
- *    (`.scratch/modtest/aurora.zip`). A test whose filesystem has no production file path is testing
+ *    (`src/test/resources/aurora.zip`). A test whose filesystem has no production file path is testing
  *    a code path production does not have.
- *  - **§1.1 — a claim needs a falsifiable check.** The traversal test asserts on the *filesystem*
+ *  - **A claim needs a falsifiable check.** The traversal test asserts on the *filesystem*
  *    (nothing outside the mod directory, nothing inside it either), not on a returned string: a
  *    refusal message with the file already written would still pass a message-only assertion.
  */
@@ -61,7 +61,7 @@ class FoliaModStoreTest {
     /**
      * End to end against the archive the market actually serves.
      *
-     * `.scratch/modtest/aurora.zip` (101228 B, sha256 `e7577423…`) is a real `sample-aurora-visualizer`
+     * `src/test/resources/aurora.zip` (101228 B, sha256 `e7577423…`) is a real `sample-aurora-visualizer`
      * download: its own root contains one folder named after the mod, i.e. exactly the shape that made
      * "installed but invisible" the first thing to get wrong. The assertion that matters is the
      * resulting **path**: `mods/sample-aurora-visualizer/mod.json` and not
@@ -386,7 +386,7 @@ class FoliaModStoreTest {
     /**
      * The list that crosses the line protocol: **one line**, every field escaped, no pretty printing.
      *
-     * `docs/lessons.md` §3: a newline anywhere outside a string literal splits one message into several
+     * A newline anywhere outside a string literal splits one message into several
      * invalid ones, and the host drops them all without an error. This asserts on the bytes for exactly
      * that reason — a `json().parse()` round-trip would pass even with newlines in it.
      */
@@ -571,7 +571,7 @@ class FoliaModStoreTest {
             importAt in 0 until folderAt && folderAt < marketAt,
         )
         assertFalse(
-            "the mods group must not declare a switch: verify-all's contract only tracks switches",
+            "the mods group must not declare a switch: only stored settings use switches",
             text.contains("\"mods.json\"") && text.substringAfter("\"mods.json\"").substringBefore("]").contains("\"type\": \"switch\""),
         )
         // The plugin-to-page action the buttons produce, pinned here so a rename shows up as a test
@@ -698,7 +698,7 @@ class FoliaModStoreTest {
      * printed, 7000+ bytes): inject, collapse to one line, and the list must still be readable back
      * out of the line.
      *
-     * This is the test `docs/lessons.md` §3 asks for. The bundled tree is the one file that is
+     * The bundled tree is the one file that is
      * definitely pretty-printed, so it is the one that can break the line protocol — and did, once,
      * for three config switches at a time. A synthetic `{"a":1}` would have proved nothing.
      */
@@ -1101,11 +1101,11 @@ class FoliaModStoreTest {
         (root.listFiles() ?: emptyArray()).any { it.isDirectory && it.name.startsWith(".") }
 
     /**
-     * The market's sample archive, checked in under `.scratch/modtest/`.
+     * The market's sample archive, checked in under `src/test/resources/`.
      *
      * A missing sample is a **failure**, never a skip: this is the only test that installs a real
      * archive, and silently passing without it would let the whole extraction path rot. The file lives
-     * in `.scratch/` (git-ignored, local evidence) so the repo never redistributes third-party mod code.
+     * as a 101 KB test fixture so the offline suite is self-contained.
      */
     private fun sampleZip(): File {
         // Gradle runs tests with the project directory as cwd (`spw-folia/spw-folia`), but a plain
@@ -1113,7 +1113,7 @@ class FoliaModStoreTest {
         // of hard-coding one relative depth.
         val resolved = findRepoFile(SAMPLE_ARCHIVE) ?: throw AssertionError(
             "missing sample archive: no ancestor of ${File("").absolutePath} contains $SAMPLE_ARCHIVE " +
-                "(the real-zip end-to-end test cannot be skipped — see .scratch/modtest/)"
+                "(the real-zip end-to-end test cannot be skipped — see src/test/resources/aurora.zip)"
         )
         // A copy, because install() deletes the archive on a digest mismatch and a test must not eat
         // the fixture the next test needs.
@@ -1138,8 +1138,8 @@ class FoliaModStoreTest {
     }
 
     private companion object {
-        /** `.scratch/modtest/aurora.zip`, resolved against the repo root found by walking up. */
-        const val SAMPLE_ARCHIVE = ".scratch/modtest/aurora.zip"
+        /** `src/test/resources/aurora.zip`, resolved against the repo root found by walking up. */
+        const val SAMPLE_ARCHIVE = "spw-folia/src/test/resources/aurora.zip"
 
         /** The digest the market publishes for that sample. */
         const val AURORA_SHA256 = "e75774234fc42f34a708068911d377194868a4f67afe4ae2c7e593935ec13501"

@@ -8,8 +8,8 @@
  *
  * 不另开 vite 入口有两个硬理由：
  *   1. `vite.config.ts` 的 `entryFileNames` 是固定字符串 `settings-ui.js`，两个入口会互相覆盖；
- *   2. `stage-web.mjs` 从**这一个文件**里反推样式货架清单，`assemble-release.py` 硬性要求它存在，
- *      `verify-layout.mjs` 断言 `settingsScripts === 1`。多一个入口要同时改这三处。
+ *   2. `stage-web.mjs` 从**这一个文件**里反推样式货架清单，`assemble-release.py` 硬性要求它存在。
+ *      多一个入口要同时改这两处。
  * 而这个分支的增量成本约等于 0：`ModMarketPanel` 本来就已经在这个 bundle 里（`App.tsx` 引了它）。
  *
  * ## 它需要什么、不需要什么

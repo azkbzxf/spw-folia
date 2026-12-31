@@ -3,10 +3,10 @@
  * ## 为什么是纯函数
  *
  * `scripts/**` 与探针只能 eval 字符串/跑 node，不能渲染 React。把「HTTP 响应 → 归一的条目数组」
- * 全部收在这里，门禁就能在**没有 WebView2、没有网络**的条件下断言：坏 JSON 不炸、缺 sha256 的条目
+ * 全部收在这里，就能在**没有 WebView2、没有网络**的条件下检查：坏 JSON 不炸、缺 sha256 的条目
  * 不带安装按钮、相对路径被拼成绝对地址。市场页只负责渲染与动作。
  *
- * ## 实测事实（`.scratch/issue23/repo-report.md` §7.1-7.2，2026-11-15 本机 node fetch）
+ * ## 实测事实（2026-11-15 本机 node fetch）
  *
  * - `GET https://folium-compound.cielaniska.top/catalog.json` → 200，**`access-control-allow-origin: *`**，
  *   59 条 mods。**页面可以直接 fetch 这个文件**。
@@ -50,8 +50,7 @@ export const MOD_CATALOG_URL = `${MOD_MARKET_BASE}/catalog.json`;
  * `<a class="preview" href="#mod-visualizer52hz">` 都能读到）。所以「模组官网」就是 `根 + #mod-<id>`，
  * 而 `catalog.json` 里**没有** `homepage`/`website` 字段（59 条条目的字段集合逐个核对过）。
  *
- * 和 `MOD_CATALOG_URL` 一样由 `MOD_MARKET_BASE` 派生：市场域名**全仓只能在这一处出现**
- * （`verify-mod-market.mjs` 的静态检查按这个前提工作）。
+ * 和 `MOD_CATALOG_URL` 一样由 `MOD_MARKET_BASE` 派生：市场域名**全仓只能在这一处出现**。
  */
 export const MOD_MARKET_URL = `${MOD_MARKET_BASE}/`;
 

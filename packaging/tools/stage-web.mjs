@@ -16,8 +16,8 @@ import { createHash } from 'node:crypto';
 import { dirname, join, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // Splash (#app-splash) invariants: the player page must keep upstream's first-paint splash, the
-// settings live-preview child frame must not have it. Pure helpers so packaging/tools/
-// verify-splash-gates.mjs can drive the same code forwards and backwards without a full staging run.
+// settings live-preview child frame must not have it. Pure helpers so staging can assert both
+// directions without a full host run.
 import {
   SPLASH_ID,
   assertIndexHtmlKeepsSplash,

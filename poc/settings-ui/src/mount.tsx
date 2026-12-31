@@ -64,7 +64,7 @@ type MountHost = Window & {
  * while the page is still starting.
  *
  * Do not raise this "to be safe". Anything above 200 silently re-breaks every dropdown in the
- * settings window; `verify-select-layers.mjs` fails if it happens.
+ * settings window.
  */
 const ISLAND_Z_INDEX = '100';
 

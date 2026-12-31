@@ -41,7 +41,7 @@ import ModSlot from './ModSlot';
  *
  * issue #23 — mod slots (do NOT rename, do NOT reuse the classes above):
  *   mod buttons live in `.spw-playback-mod-slot[data-spw-mod-slot="leading|trailing"]`, each one in a
- *   `.spw-playback-mod` element. They are deliberately **new** classes: `verify-click-zones.mjs` counts
+ *   `.spw-playback-mod` element. They are deliberately **new** classes: automation counts
  *   `.spw-playback-play` / `.spw-playback-step` / `.spw-playback-icon` and would see a mod button as a
  *   transport control if it shared one. An empty registry renders nothing at all.
  *

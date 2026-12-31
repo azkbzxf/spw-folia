@@ -17,7 +17,7 @@ import java.util.zip.ZipFile
 /**
  * One installed Folium mod, as the plugin sees it on disk (issue #23).
  *
- * The plugin is the **only** writer of this fact set (`docs/lessons.md` §3.1: one fact, one writer).
+ * The plugin is the **only** writer of this fact set (one fact, one writer).
  * The page receives it and may only ask for actions; it never keeps its own copy of the list. The
  * same object is published twice, on two channels that exist for different consumers:
  *
@@ -53,13 +53,11 @@ internal data class InstalledMod(
  * ## Why this class exists at all
  *
  * The mod market's archive endpoint (the `downloads` directory of the market host) answers **without**
- * `Access-Control-Allow-Origin`
- * (`.scratch/issue23/repo-report.md` §7.2), so a page inside WebView2 cannot read those bytes; only
+ * `Access-Control-Allow-Origin`, so a page inside WebView2 cannot read those bytes; only
  * the plugin (real filesystem, real sockets) can download, verify, unpack and store them. This is
  * that half. It is deliberately self-contained (JDK only, no Compose, no Workshop API) so a plain JVM
- * test can drive it against real files under `java.nio.file.Files.createTempDirectory` — the lesson
- * from `docs/lessons.md` §4.3: a test whose fake filesystem has no production file path is testing a
- * code path production does not have.
+ * test can drive it against real files under `java.nio.file.Files.createTempDirectory`: a test whose
+ * fake filesystem has no production file path is testing a code path production does not have.
  *
  * ## Layout (mirrors the upstream loader)
  *
@@ -282,8 +280,7 @@ internal class FoliaModStore(
      *
      * Both halves matter. The `Result` is what the action handler forwards to the user, but the log
      * line is what an offline investigation has: without it, "the install did nothing" is
-     * indistinguishable from "the action never arrived", and the failure leaves no trace at all
-     * (`docs/lessons.md` §1.6 — evidence over recollection).
+     * indistinguishable from "the action never arrived", and the failure leaves no trace at all.
      */
     private fun <T> refuse(message: String): Result<T> {
         log("mods: 拒绝安装：$message")
@@ -595,7 +592,7 @@ internal class FoliaModStore(
          *
          * Hand-built on purpose: the protocol is line oriented on both ends, so a pretty printer that
          * puts a newline between members would split one message into several invalid ones and the
-         * whole list would be dropped with no error at all (`docs/lessons.md` §3). Every string goes
+         * whole list would be dropped with no error at all. Every string goes
          * through [Json.esc], so a mod name containing a quote or a backslash cannot break the line.
          */
         internal fun toJson(mods: List<InstalledMod>): String = buildString {
@@ -898,7 +895,7 @@ internal class FoliaModStore(
  *
  * The market's archive endpoint answers without `Access-Control-Allow-Origin`, so a WebView2 page
  * gets those bytes only as an opaque failure; the plugin has a socket and a filesystem, so the
- * download has to live here (`.scratch/issue23/repo-report.md` §7.2).
+ * download has to live here.
  *
  * ## Why the URL is re-checked on every hop
  *

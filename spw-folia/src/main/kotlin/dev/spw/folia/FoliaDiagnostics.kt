@@ -469,7 +469,7 @@ internal object FoliaDiagnostics {
      * copy; when no declaration is reachable the verdict is [Verdict.UNKNOWN], never a failure.
      *
      * Deliberately narrow: it does not try to validate SPW's rendering of the page (that is SPW's
-     * schema and is covered by the real-machine pass in `packaging/tools/verify-diagnostics.mjs`).
+     * schema and is covered by manual checks in the real host).
      */
     private fun configContractCheck(): Check {
         val label = "配置页声明与代码一致"
@@ -567,7 +567,7 @@ internal object FoliaDiagnostics {
      * tree. Deliberately conservative — a real install has `classes/`, `web/`, `native/` and none of
      * these, so this can never hide a genuine broken install.
      *
-     * Why it exists: `gradlew runDiagnostics` (and any IDE run) points the self-check at the project
+     * Why it exists: a dev checkout (and any IDE run) points the self-check at the project
      * directory, where the packaged payload is *supposed* to be absent. Before this the check reported
      * native/bundle/settings-ui as FAIL — three false alarms on a perfectly healthy machine, which is
      * exactly the failure mode the four-state model was introduced to prevent.
@@ -609,10 +609,10 @@ internal object FoliaDiagnostics {
                 evidence = evidence,
             )
         }
-        // v0.4.11: the dev checkout (runDiagnostics / IDE runs) legitimately has no staged payload.
+        // v0.4.11: the dev checkout (IDE runs) legitimately has no staged payload.
         // Without this branch the self-check reported 3 false failures on a healthy machine — the exact
-        // class of bug this file was written to stop (docs/dev-experience.md §9.3). A tree that does
-        // not even claim to be a deployed plugin is «not deployed», not «missing dependencies».
+        // class of bug this file was written to stop. A tree that does not even claim to be a
+        // deployed plugin is «not deployed», not «missing dependencies».
         if (isDevCheckout(pluginPath)) {
             return Check(
                 id = "native",

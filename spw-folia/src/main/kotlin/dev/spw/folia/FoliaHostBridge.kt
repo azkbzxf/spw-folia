@@ -395,7 +395,7 @@ internal class FoliaHostBridge(
      * [modsJson] is already the complete `[…]` array built by [FoliaModStore.toJson], i.e. one line
      * with every string escaped. It is embedded as-is on purpose: re-serialising it here would be the
      * second place that has to keep the line protocol in mind, and a newline anywhere inside would
-     * split one message into several invalid ones that the host silently drops (`docs/lessons.md` §3).
+     * split one message into several invalid ones that the host silently drops.
      *
      * The list is perishable state, not a command: it is re-pushed after every action and again when
      * the host reports `ready`, because the host drops anything posted before WebView2 is up

@@ -33,8 +33,8 @@
  *
  * ## 层级（铁律，别改错方向）
  *
- * 岛的容器 z-index 是 **100**，必须 **< 200**（`docs/lessons.md` §4.1：Folia 把下拉菜单/Sheet/
- * Tooltip `createPortal` 到 `document.body`，是岛的**兄弟节点**，岛高于 200 就会压住它们）。
+ * 岛的容器 z-index 是 **100**，必须 **< 200**（Folia 把下拉菜单/Sheet/Tooltip `createPortal` 到
+ * `document.body`，是岛的**兄弟节点**，岛高于 200 就会压住它们）。
  * ⇒ 本模态用岛内部那组 `214748xxxx`：`MODAL_Z_INDEX = 2147483200`。
  *
  * ## 数据通道（单写者）
@@ -908,8 +908,7 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
                 标题栏属于「这个窗口」，这里属于「这一列」。
                 排序项与市场官网（`MOD_MARKET_HOST`）的「排序」下拉逐字一致（推荐/最近更新/名称），
                 数据也是同一份 catalog.json，换个名字会让人以为两边不是一回事。
-                **域名只写在 `modCatalog.ts` 一处**（`verify-mod-market.mjs` 静态检查按这个前提工作），
-                注释里也用常量名指代。 */}
+                **域名只写在 `modCatalog.ts` 一处**，注释里也用常量名指代。 */}
             <div className="flex items-center gap-1 px-0.5" data-spw-market-toolbar="true">
                 <label className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-lg bg-[var(--st-fill)] px-1.5">
                     <span className="shrink-0 text-[10px] text-[color:var(--st-t3)]">{t('options.modMarketSort')}</span>

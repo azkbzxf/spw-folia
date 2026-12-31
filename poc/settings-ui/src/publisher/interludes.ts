@@ -7,7 +7,7 @@
  *    真实 parserCore，连带 TTML 解析器、xmldom 以及 LRC/YRC/QRC/KRC/... 全部解析逻辑一起进设置窗
  *    bundle；干净检出里 settings-ui 也没有 `@applemusic-like-lyrics/ttml` / `@xmldom/xmldom` 两项依赖。
  *  - 这里只镜像上游 `parserCore.ts` 的 `attachInterludes`（v0.8.6，纯计时逻辑，零运行时依赖）。
- *    上游调整阈值、时间偏移或点数时，同步修改本文件并更新 `scripts/check-interlude-countdown.mjs`。
+ *    上游调整阈值、时间偏移或点数时，同步修改本文件。
  *
  * 语义与上游逐字一致，包括输入里本来就带 `......` 行时仍按同一规则补足空隙。重复调用不会叠加：
  * 插入的倒计时行本身把空隙填满（首行起点变成 0.5s、行间只剩 0.05s 边距），再次应用不再满足

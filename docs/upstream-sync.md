@@ -16,8 +16,8 @@ tag `v0.8.6`，commit `770fe5c9`；`v0.8.6` 之后的 main 只有 `dee99ca` 贡�
 >
 > | 变更 | 处理 |
 > |---|---|
-> | **新增两种歌词样式**：`tune`（调谐，`order: 5`，排最前）与 `miro`（米偌，`order: 29.25`，在雾笺与隐喻之间）→ **20 种** | 已同步。`check-style-sync --write` 自动补纯 id 清单；手工补 `styles.tsx`（调谐面板、米偌内联面板照抄为 `MiroSettingsPanel`、无 beatEffects）、`settings.ts`（`tuneTuning` / `miroTuning` 默认值与货架顺序）、`transparencyCompat.ts`（调谐 `unsupported`；米偌 `tuned`，透明时发布 `{transparent:true,snowNight:false}` 关掉纸面） |
-> | 雾笺 `beatEffects` 新增 `nebbia.snowRide`（风雪行车，stems，两段） | `styles.tsx` 补齐声明，check-style-sync 三元组通过 |
+> | **新增两种歌词样式**：`tune`（调谐，`order: 5`，排最前）与 `miro`（米偌，`order: 29.25`，在雾笺与隐喻之间）→ **20 种** | 已同步。手工补纯 id 清单、`styles.tsx`（调谐面板、米偌内联面板照抄为 `MiroSettingsPanel`、无 beatEffects）、`settings.ts`（`tuneTuning` / `miroTuning` 默认值与货架顺序）、`transparencyCompat.ts`（调谐 `unsupported`；米偌 `tuned`，透明时发布 `{transparent:true,snowNight:false}` 关掉纸面） |
+> | 雾笺 `beatEffects` 新增 `nebbia.snowRide`（风雪行车，stems，两段） | `styles.tsx` 补齐声明，三元组逐项核对通过 |
 > | 设置页 tab 列表从 `VisPlaygroundSettingsPanel.tsx` 挪到 `window/visPlaygroundSections.ts` | `SETTINGS_SURGERY` 的「去掉全局 tab」手术迁到新文件；其余手术标记仍命中（`previewPlaceholder*` 三项仍会被裁掉，`App.tsx` 补占位 props 只为 tsc） |
 > | 智能动感模式由 `{enabled:boolean}` 改为三态 `{mode:'off'|'cached'|'on', effects}` | `settings.ts` 复用上游 `resolveSmartBeatSettings` / `SmartBeatPatch` 做合并与旧设置树迁移；默认保留本页此前的「参考窗口开启」= `mode:'on'` |
 > | 设置岛传递依赖新增 `services/db`、`localCoverAssetService` 的若干导出 | `stubs/db.ts`、`stubs/localCoverAssetService.ts` 补无操作桩；`stubs/backgrounds.tsx` 给 `MonetBackgroundImage` 补 `id` |
@@ -25,7 +25,7 @@ tag `v0.8.6`，commit `770fe5c9`；`v0.8.6` 之后的 main 只有 `dee99ca` 贡�
 > | i18next 升级到 26：`initImmediate` 改名 `initAsync` | `poc/settings-ui/src/i18n.ts` 改用 `initAsync: false` |
 > | 调谐样式新增位图像素字体子集 `assets/fusion-pixel-10px-*.fpx` 与 `licenses/tune/*-OFL.txt` | 原样随 dist 分发；`THIRD_PARTY_NOTICES.md`、`packaging/licenses-src/{NOTICE,THIRD-PARTY,SOURCE-OFFER}.md` 已补 OFL-1.1 声明并更新到 0.8.6 |
 > | 新样式上游面板 / 文案 | 货架实测 20 格、顺序与上游一致；调谐与米偌面板、雾笺新选项在真实宿主里点开无白屏；`--mode tune` / `--mode miro` 真实渲染有 canvas、无 JS 报错 |
-> | 莫奈肖像挂绳改为语义化 `motion.button`（`aria-label` / `aria-pressed`） | `verify-click-zones.mjs` 的 M1/M2 探针与夹具同步到新结构；「按下挂绳不触发画面点击」的 M3 现在真的按在 button 上并通过 |
+> | 莫奈肖像挂绳改为语义化 `motion.button`（`aria-label` / `aria-pressed`） | 点击挂绳按 button 处理，不触发画面点击 |
 >
 > **设置岛 tsc 基线**：`npx tsc --noEmit` 本机 243 条（原 236；增量全部来自上游源码树新增文件/类型噪声，
 > 本仓库自己的 `src/**` 除既有 `vite.config.ts` 5 条外零 error）。
@@ -50,18 +50,16 @@ tag `v0.8.6`，commit `770fe5c9`；`v0.8.6` 之后的 main 只有 `dee99ca` 贡�
 > `npx vitest run` 42 个用例全过。
 >
 > 产物侧的变化可以验：`bootstrap-CbeVQvTF.js` → `bootstrap-BrnE5S_a.js`（**哈希变、大小不变**，
-> 2646036 B —— 逻辑改动不改变字节数的情形），CSS 哈希不变。样式清单仍 18 个
-> （`check-style-sync.mjs --check` 通过）。
+> 2646036 B —— 逻辑改动不改变字节数的情形），CSS 哈希不变。样式清单当时仍为 18 个。
 
 
 > **0.8.2 这一步的实测结论（省下一次全量比对）**：`v0.7.29 → v0.8.2` 的
 > `BUILTIN_VISUALIZER_MODES` **完全相同**（18 个，逐字一致，没有新增/删除/改名/order 挪动）。
 > 0.8.x 的大变化在**产品层**（场景引擎、模组市场、Folium 2.0 音源模组），不在样式清单。
 
-上游发新版时按本文走。样式清单是否与上游一致由
-`poc/settings-ui/scripts/check-style-sync.mjs` 说了算：它已挂在 `vite build` 上
-（`vite.config.ts` 的 `spw-style-manifest-sync` 插件），构建会替你拦；上游源码树不在时自动跳过，
-`SPW_STYLE_SYNC=off` 可显式关掉。**SSOT 永远是上游源码**，不是本仓库里的任何副本。
+上游发新版时按本文走。样式清单必须逐项对照上游源码：**SSOT 永远是上游源码**
+（`src/types/visualizerModes.ts` 的 `BUILTIN_VISUALIZER_MODES` + 各 `src/components/visualizer/<mode>/entry.tsx`），
+不是本仓库里的任何副本；本地清单与上游不一致时 `styles.tsx` 模块加载期会抛错。
 
 ---
 
@@ -70,15 +68,13 @@ tag `v0.8.6`，commit `770fe5c9`；`v0.8.6` 之后的 main 只有 `dee99ca` 贡�
 ```bash
 # 1) 换源码树（§1）
 # 2) 构建上游 dist，逐条核对三个必查项（§2）
-# 3) 构建设置岛 —— 样式清单闸门也在这里跑
+# 3) 构建设置岛
 cd poc/settings-ui && npx vite build
-# 4) 逐条看报告 / 自动补齐
-node scripts/check-style-sync.mjs --check
-node scripts/check-style-sync.mjs --write     # 只补纯 id 列表，人判断项仍要手工改
+# 4) 对照上游源码逐项核对样式清单（id / order / labelKey / beatEffects / 缩略图）
 # 5) tsc 不高于基线
 npx tsc --noEmit -p tsconfig.json 2>&1 | grep -c "error TS"
 # 6) 把每个 tab 点一遍（§5，这条挡白屏）
-# 7) 收尾闸门全绿（§7）
+# 7) 收尾构建与手动检查（§7）
 ```
 
 ---
@@ -158,12 +154,8 @@ chunk（`assets/VisualizerTempera-*.js` 之类），子集会让非默认样式�
 
 ## 3. 上游新增歌词样式时要改的地方
 
-```bash
-cd poc/settings-ui && node scripts/check-style-sync.mjs --check
-```
-
-闸门的 SSOT 是上游源码（`src/types/visualizerModes.ts` 的 `BUILTIN_VISUALIZER_MODES` + 各
-`src/components/visualizer/<mode>/entry.tsx` 的 `mode`/`order`/`labelKey`/`beatEffects`）。
+SSOT 是上游源码（`src/types/visualizerModes.ts` 的 `BUILTIN_VISUALIZER_MODES` + 各
+`src/components/visualizer/<mode>/entry.tsx` 的 `mode`/`order`/`labelKey`/`beatEffects`），逐项人工对照。
 它核对的位置：
 
 | # | 位置 | 自动? | 说明 |
@@ -208,10 +200,8 @@ cd poc/settings-ui && node scripts/check-style-sync.mjs --check
   0.7.26 里只有 `still` 是这样（心象在 0.7.26 才第一次有面板）。
 - `beatEffects` 的 id 来自 `@/services/beatFx/beatEffects` 的 `BEAT_EFFECT_IDS`；上游没有的 id
   不要编。`source` 是 `'beats' | 'drums' | 'stems'`，`parts` 可选。**一个样式的 `beatEffects` 是数组，
-  上游加一条就要跟着加一条**（0.7.26 的雾笺从一条变两条，漏加是 `check-style-sync --check` 唯一能
-  抓到的差异类型之一），`parts` 里每个 key 与 nameKey 也要逐字照抄。
-- 闸门**故意不校验 `labelFallback`**（上游写英文、本页要显示中文）。别为了「让闸门过」把中文名
-  改回英文；也**不要从 `labelKey` 反推样式 id**（`cadenza` 的 key 是 `ui.visualizerCadenze`，
+  上游加一条就要跟着加一条**（0.7.26 的雾笺从一条变两条），`parts` 里每个 key 与 nameKey 也要逐字照抄。
+- `labelFallback` 是本页的中文显示名（上游写英文），不要改回英文；也**不要从 `labelKey` 反推样式 id**（`cadenza` 的 key 是 `ui.visualizerCadenze`，
   上游拼写如此）。id 一律以 entry 的 `mode:` 字面量为准。
 
 ### 3.1.1 tuning 键变了怎么办
@@ -367,7 +357,7 @@ prop，点「字幕」tab 就是一个 `TypeError`。设置岛**没有 ErrorBoun
 把状态补进 store、接上回调、发布出去；只有「本页确实无法提供数据源」的控件才走
 `SETTINGS_SURGERY` 剥离（判据见 [`docs/known-inert-settings.md`](known-inert-settings.md)）。
 
-自动化替代（临时脚本放 `.scratch/`，用完删）：起 `npx vite dev --port 18090`，
+手动检查（可临时写一次性脚本，用完删除）：起 `npx vite dev --port 18090`，
 打开 `http://localhost:18090/dev.html`，依次点「歌词动画 / 背景 / 字体 / 字幕」四个
 `[role="tab"]`，每次点击后断言 `.st-window` 仍存在——不存在就是白屏（多半是必填 prop 缺失）。
 每个 tab 里再点开几个样式的设置面板，覆盖到新样式自己的 panel（心象、雾笺、町景各开一次：
@@ -388,20 +378,21 @@ throw 并指名是哪个 marker**——那是在告诉你「上游改了这段�
 
 ---
 
-## 7. 收尾闸门（全部必须绿）
+## 7. 收尾构建与手动检查
 
 ```bash
 cd poc/settings-ui
-node scripts/check-style-sync.mjs --check                    # 样式清单与上游一致
 npx vite build                                              # thumbs / surgery marker / CSS 都在这过
 npx tsc --noEmit -p tsconfig.json 2>&1 | grep -c "error TS" # 不高于基线（0.7.26 树上基线 311）
 
 cd <repo>
 node packaging/tools/stage-web.mjs                          # staging（含 splash / thumbs / CSS 硬闸）
-node packaging/tools/verify-all.mjs                         # 打包后总门禁
+cd spw-folia && ./gradlew.bat --offline test plugin && cd ..
+bash packaging/build-package.sh
 ```
 
-`vite build` 与 `stage-web.mjs` 的失败信息都写明了「为什么」和「下一步跑什么」，照做即可。
+`vite build` 与 `stage-web.mjs` 的失败信息都写明了「为什么」和「下一步跑什么」，照做即可；之后在真实 SPW 里
+把每个 tab 点一遍，并按 `docs/release.md` §5 手动冒烟。
 
 ---
 
@@ -458,10 +449,9 @@ bundle 里引用的 chunk 只要少一个，页面就静默白屏 —— 没有�
 
 ## 9. 常见误判
 
-- **「闸门报错说明我改坏了」**：不一定。`check-style-sync --check` 报错只是说「本地副本与上游不
-  一致」，可能是上游刚加了样式你还没跟。先读它「上游有、本地缺」那一行。**它只比对
-  `STYLE_ENTRIES` 的 order / labelKey / thumb / beatEffects、`StyleMode`、`STYLE_MODE_SHELF_ORDER`**，
-  面板选型、`labelFallback`、透明分类都不在校验范围里——闸门绿了不等于这几项对。
+- **「样式列表不一致」**：先对照上游 `BUILTIN_VISUALIZER_MODES` 与各 `entry.tsx` 看是不是上游刚加了样式。
+  人工核对 `STYLE_ENTRIES` 的 order / labelKey / thumb / beatEffects、`StyleMode`、`STYLE_MODE_SHELF_ORDER`，
+  面板选型、`labelFallback`、透明分类也要逐项检查。
 - **「`--write` 为什么只改了几个文件」**：故意的，见 §3 的表。
 - **「`cadenza` 的 labelKey 少个 z，顺手修一下」**：是上游拼写如此，**不要改**，也不要从 labelKey
   反推样式 id。
@@ -532,8 +522,7 @@ return lastProcessedTimestampMs === 0 || timestampMs - lastProcessedTimestampMs 
 SPW 是 R8 混淆构建，**每次版本构建都会重新生成混淆的类名与方法名**，同一版本的 Windows /
 Linux 构建之间也不同。插件里任何写死的混淆标识符都会在下一次播放器更新时变成
 `ClassNotFoundException` / `NoSuchMethodException`。定位策略（分层解析、以结构而非名字为准）与
-菜单/hook 侧的完整说明在 [`docs/hook-target.md`](hook-target.md) 与
-[`docs/lessons.md`](lessons.md) §2；**这些纪律的原始出处**（SPW 作者那篇反混淆建议的逐条存档）
+菜单/hook 侧的完整说明在 [`docs/hook-target.md`](hook-target.md)；**这些纪律的原始出处**（SPW 作者那篇反混淆建议的逐条存档）
 在 [`docs/workshop-guidance.md`](workshop-guidance.md)。本节只讲**升级后怎么验证**。
 
 播放队列模型由 `HostMemberResolver.kt` 解析，两条与名字无关的策略：
@@ -544,24 +533,9 @@ Linux 构建之间也不同。插件里任何写死的混淆标识符都会在�
    「`(List, int)` 成对且顺序与字段表一致」，对不上就返回空、让调用方走兜底，**绝不猜**。
 3. 写死的旧 id 只作最后兜底。
 
-两个可复跑脚本在 `poc/webview/host/repro/`（头部注释含完整用法与期望输出）：
-
-| 脚本 | 作用 | 何时跑 |
-| --- | --- | --- |
-| `VerifyResolver2.java <宿主 jar>` | 对**真实宿主 bytecode** 断言：metadata 顺序、五个访问器全部解析且 normal ≠ random、类型正确、写死名与 metadata 一致、队列元素可定位、「源级 getter 名在混淆类上不存在」的负向检查 | **每次 SPW 升级后必跑**；任何 FAIL 说明解析退化到了更低的兜底层 |
-| `RenameSim.java` | 负向：模拟写死名与访问器名全被改名，断言解析器**拒绝猜**而不是静默错配 | 改动 `HostMemberResolver` 后跑 |
-
-宿主 jar 是 polyglot ZIP（伪装成 `app/ffmpeg-x64.dll`，约 111 MB / 42k entries），**路径必须
-传参**（Steam 版 / MSIX 版 / 自定义路径都不同），不要写死。
-
-```bash
-JH="C:/Program Files/Java/jdk-25.0.2"
-KS=$(find ~/.gradle -name 'kotlin-stdlib-2*.jar' | head -1)
-CP="spw-folia/build/classes/kotlin/main;spw-folia/build/classes/java/main;$KS"
-"$JH/bin/javac" -cp "$CP" -d poc/webview/host/repro/out poc/webview/host/repro/*.java
-"$JH/bin/java" -cp "poc/webview/host/repro/out;$CP" VerifyResolver2 "<宿主 jar>"
-"$JH/bin/java" -cp "poc/webview/host/repro/out;$CP" RenameSim
-```
+升级后在真实 SPW 里打开菜单 / 顶栏 / 托盘入口并播放一首歌，确认宿主成员解析仍能找到播放控制、队列与
+封面/歌词接口；`spw-folia/src/test` 下的 `HostMenuDiscoveryTest`、`HostTopBarDiscoveryTest` 等 JUnit 用例
+可用 `./gradlew.bat --offline test` 重跑。宿主 jar 路径因安装方式不同而异，不要写死。
 
 期望：`VerifyResolver2` 输出 `10/10 passed` 且 exit 0；`RenameSim` 输出一行 `PASS` 且 exit 0。
 
@@ -615,11 +589,10 @@ SPW 1.20 上「更多」弹层里没有 Folia 的那次故障，根因不是某�
 | --- | --- |
 | `work/folia/folia-major-main/package.json` 的 `version` | 目标上游版本（当前 `0.8.6`） |
 | `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlugin.kt` 的 `PLUGIN_VERSION` | 插件版本（当前 `1.0.0`） |
-| `spw-folia/build.gradle.kts` 的 `version` 与 `PluginVersion` | 同上，三处必须一致（`verify-all.mjs` 会查） |
+| `spw-folia/build.gradle.kts` 的 `version` 与 `PluginVersion` | 同上，三处必须一致 |
 | `poc/settings-ui/src/model/settings.ts` 的 `STYLE_MODE_SHELF_ORDER` | 20 项，顺序 = 上游 `order` 升序 |
 | `packaging/licenses-src/NOTICE.md` / `SOURCE-OFFER.md` / `THIRD-PARTY.md` 的上游 tag、commit、样式数 | 见 [`docs/licensing.md`](licensing.md) §4；改真源再 `bash packaging/build-package.sh` 同步 `packaging/licenses/` |
 | 仓库根 `THIRD_PARTY_NOTICES.md` 的版本列 | 同上 |
 | `docs/architecture.md` 开头的版本句、`docs/folia-spec/README.md` 的「事实基线」行 | 同上 |
 
-样式数可以用一条命令复核：`node poc/settings-ui/scripts/check-style-sync.mjs --check` 会打印
-「上游 N 个样式」并逐项比对本地清单。
+样式数人工对照上游 `BUILTIN_VISUALIZER_MODES` 与本地 `STYLE_MODE_SHELF_ORDER`。

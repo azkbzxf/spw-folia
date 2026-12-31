@@ -154,8 +154,8 @@ class FoliaPlugin(
      * `FoliaHostBridge` 实例（见它的 `marketOnly` KDoc）：同一个宿主 exe、同一套协议，但窗口形态
      * 换成小窗、`--url` 指向 `mod-market.html?market=1`、独立的 WebView2 profile 与日志文件。
      *
-     * **它刻意不接 `onSettingsFromPage`**：设置树只有播放页那一份写者（`docs/lessons.md` §3.1 的
-     * 单写者铁律）。市场窗口只读设置树里的 `mods`，从不回写 —— 而且从结构上它就写不了：回写通路
+     * **它刻意不接 `onSettingsFromPage`**：设置树只有播放页那一份写者（单写者铁律）。
+     * 市场窗口只读设置树里的 `mods`，从不回写 —— 而且从结构上它就写不了：回写通路
      * 由 `subscribeSettingsRoundTrip()` 武装，那个 hook 挂在 `App.tsx` 上，市场窗口根本不挂它。
      */
     private val marketBridge = FoliaHostBridge(File(pluginContext.pluginPath), ::log, marketOnly = true)
@@ -883,7 +883,7 @@ class FoliaPlugin(
      *
      * Every outcome is reported through the **existing** `log` channel — `{"t":"log","level":…,
      * "msg":…}` back to the host, which is already the "plugin says something" path for this
-     * protocol (`docs/lessons.md` §3: 「宿主只搬运」, and no second transport for one feature). The
+     * protocol (「宿主只搬运」, and no second transport for one feature). The
      * actionable outcome of every action is the re-pushed mod list, so the page never has to match a
      * reply to a request.
      */
@@ -1099,8 +1099,8 @@ class FoliaPlugin(
      *
      * Deliberately the existing channel: the host already mirrors `log` lines into its own log file
      * and, when verbose, into the page console. A dedicated reply message would need a new branch at
-     * both ends plus a correlation id, for information the user reads exactly once — and
-     * `docs/lessons.md` §3 says not to open a second transport for one feature.
+     * both ends plus a correlation id, for information the user reads exactly once — do not open a
+     * second transport for one feature.
      */
     private fun report(label: String, level: String, message: String) {
         log("$label -> $message")
@@ -1132,7 +1132,7 @@ class FoliaPlugin(
      *    refreshes its 「已安装」 section without a restart.
      *
      * The result is reported twice on purpose: a `toast` for the user who just clicked, and a `report`
-     * log line for the offline investigation (`docs/lessons.md` §1.6 — evidence over recollection).
+     * log line for the offline investigation.
      * The toast is only attempted when a plugin instance exists, which is guaranteed here by the
      * caller.
      */
@@ -1210,7 +1210,7 @@ class FoliaPlugin(
      * Same rule as `systemFonts`: derived data, owned by the plugin (it is the only writer of the mod
      * directory), read by the settings island, and removed again by [stripInjectedMembers] before the
      * page's echo is persisted — otherwise the settings file would hold a stale copy of a fact the
-     * disk already owns, with the page as a second writer (`docs/lessons.md` §3.1).
+     * disk already owns, with the page as a second writer.
      *
      * The JSON is produced by [FoliaModStore.toJson] (one line, every string escaped) and cached in
      * [modsJson], so the five call sites that publish the tree all carry the same list without each
@@ -1722,8 +1722,8 @@ class FoliaPlugin(
          * 三个细节：
          *  - **幂等**：窗口已经开着就只是把它叫到前面（宿主进程还在 = 用户还没关它）。再 spawn 一个
          *    会得到两个市场窗，而用户点的是同一个按钮。
-         *  - **不弹 toast**：`WorkshopApi.ui.toast` 从配置页回调里发出时，SPW 自己的 UI 还在启动，
-         *    会被静默丢掉（`docs/lessons.md` §4.2）；窗口本身出现就是反馈。
+          *  - **不弹 toast**：`WorkshopApi.ui.toast` 从配置页回调里发出时，SPW 自己的 UI 还在启动，
+          *    会被静默丢掉；窗口本身出现就是反馈。
          *  - **绝不抛**：调用方是 SPW 的配置 UI 线程，`on_click` 的解析没有 try/catch。
          */
         @JvmStatic
@@ -1814,8 +1814,8 @@ class FoliaPlugin(
          *
          * Same two-argv rule as [FoliaDiagnostics.logFolderCommand]: `explorer.exe` and the path are
          * **separate** ProcessBuilder arguments. Joining them (or passing `"/select,<path>"`) makes
-         * ProcessBuilder quote the whole thing into one unrecognised argument and Explorer lands in
-         * Documents instead (`docs/lessons.md` §6).
+          * ProcessBuilder quote the whole thing into one unrecognised argument and Explorer lands in
+          * Documents instead.
          */
         @JvmStatic
         @JvmName("onOpenModsFolder")

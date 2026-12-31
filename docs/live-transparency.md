@@ -155,29 +155,16 @@ webView.DefaultBackgroundColor = Color.Black;
   `transparency passthrough=on|off rects=N`、`transparency mouse=catcher shown|raised bounds=…`、
   `window-drag start bounds=…`。
 
-验证脚本：
-
-```bash
-node poc/settings-ui/scripts/verify-colour-key.mjs   # 真实宿主 + GDI 全屏截图，三段
-```
-
-> v0.4.18：`verify-transparent-hud.mjs` 与 `verify-mouse-back.mjs` 已删除。透明窗口下的播放条
-> hover 与侧键返回自 v0.3.0 起未再改动，而 `verify-layout.mjs`（打包件真机）与
-> `verify-click-zones.mjs`（窗口级指针行为）覆盖了同一批风险。需要回看时从 Git 历史取回。
-
-`verify-colour-key.mjs` 三个 run：**run 1** 键生效（透明会话里 50%-alpha 像素应是 ~128 中性灰、整帧 magenta 族
-占比 0、窗口底色是近黑键值）；**run 2** `--no-colour-key`（日志报 `colour-key=off`、窗口底色纯黑、无粉色）；
-**run 3** 页面本身永不绘制键色（六种真实样式 3200×2000 全屏，用 `CapturePreviewAsync` 取页面表面，避开窗口
-底色干扰）。**截图不能用 `CapturePreviewAsync` 查窗口底色**——它只抓 WebView2 表面，这正是早期截图检查漏掉
-键色染色 bug 的原因，必须用 GDI 全屏截图。
+手动验收透明模式：进入透明会话后 50%-alpha 像素应接近中性灰、整帧不应出现 magenta 族染色，窗口底色是
+近黑键值；`--no-colour-key` 时日志报 `colour-key=off`、窗口底色纯黑且无粉色。查窗口底色必须用 GDI 全屏截图，
+`CapturePreviewAsync` 只抓 WebView2 表面，看不到键色染色。
 
 ---
 
 ## 5. 已知限制
 
 - **键色是近黑 `rgb(1,0,1)`**：页面若恰好绘制该像素会被挖空。六种真实样式（sonnet/tempera/lumiere/classic/
-  monet/claddagh，3200×2000 全屏）实测精确命中 0 像素，属可接受风险；新增样式要复核就跑
-  `verify-colour-key.mjs` 的 run 3。
+  monet/claddagh，3200×2000 全屏）实测精确命中 0 像素，属可接受风险；新增样式需用真实渲染复核。
 - **不是 OBS 的 alpha 源**：透明就是「透到桌面/其它窗口」；OBS 场景请直接用 Folia 的浏览器源，或用窗口捕获。
 - **全屏**：窗口跟随承载 SPW 的显示器（不是系统主屏），Alt+左键可拖到别的显示器并在松开时重新全屏。
 - **默认会吞鼠标**：透明模式靠捕获窗口转发鼠标；要操作下层窗口需打开面板里的「鼠标穿透（操作桌面）」，或按

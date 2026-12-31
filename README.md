@@ -115,9 +115,9 @@
 ## 文档与帮助
 
 - **使用指南**：[运行环境与排障](docs/runtime-requirements.md) · [日志与「出现问题」自检](docs/logging-and-diagnostics.md) · [设置项生效情况](docs/known-inert-settings.md) · [模组系统（Beta）](docs/mods.md) · [透明窗口与鼠标穿透](docs/live-transparency.md) · [Folia 复刻规格](docs/folia-spec/fullscreen-shell.md)
-- **开发指南**：[架构](docs/architecture.md) · [通信协议](docs/protocol.md) · [原生宿主](docs/host-app.md) · [音频与时间轴](docs/audio-timeline.md) · [设置 UI](docs/settings-ui-impl.md) · [Hook 机制](docs/hook-target.md) · [上游 Folia 同步](docs/upstream-sync.md) · [打包发布](docs/release.md) · [开发陷阱与纪律](docs/lessons.md) · [反混淆合规审计](docs/obfuscation-audit.md)
+- **开发指南**：[架构](docs/architecture.md) · [通信协议](docs/protocol.md) · [原生宿主](docs/host-app.md) · [音频与时间轴](docs/audio-timeline.md) · [设置 UI](docs/settings-ui-impl.md) · [Hook 机制](docs/hook-target.md) · [宿主适配准则](docs/workshop-guidance.md) · [上游 Folia 同步](docs/upstream-sync.md) · [打包发布](docs/release.md)
 - **自己构建**：工具链 JDK 25、Gradle wrapper、Node 24 + pnpm 与 Windows 自带的 `csc.exe`（.NET Framework 4.8），无需 .NET SDK / Android SDK。打包流水线、payload 清单与发布检查表见 [docs/release.md](docs/release.md)。
-- **版本记录**：[v1.0.0 更新说明](docs/release-notes-v1.0.0.md) · [v0.7.0 更新说明](docs/release-notes-v0.7.0.md) · [v0.6.3 更新说明](docs/release-notes-v0.6.3.md) · [v0.6.2 更新说明](docs/release-notes-v0.6.2.md) · [v0.6.0 更新说明](docs/release-notes-v0.6.0.md) · [全部 Releases](https://github.com/azkbzxf/spw-folia/releases)
+- **版本记录**：[v1.0.0 更新说明](docs/release-notes-v1.0.0.md) · [全部 Releases](https://github.com/azkbzxf/spw-folia/releases)
 - **问题反馈**：[GitHub Issues](https://github.com/azkbzxf/spw-folia/issues) · 交流群：**1075038382**。反馈问题时请附 SPW 版本、插件版本与复现步骤。
 
 只读取播放状态与当前歌曲 / 歌词 / 封面，不写入音乐库；插件自身不开 HTTP 服务，也不做后台请求。唯一的网络请求来自 Beta 模组系统：打开模组市场时读取市场清单，并自动下载已安装模组的更新包（或在你点「安装」时下载所选模组的那一个 zip）。完整的数据访问与存储方式见 [docs/mod-system.md](docs/mod-system.md) 与 [docs/runtime-requirements.md](docs/runtime-requirements.md)。

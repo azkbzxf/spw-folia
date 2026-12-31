@@ -5,8 +5,7 @@
 内容会被人转述走样。把它逐条记在这里，将来争论「这个常量到底能不能留」时以本文为准。
 
 > 本文是**判据**，不是教程。具体怎么做在 [`hook-target.md`](hook-target.md)（菜单/hook 的分层
-> 解析）、[`upstream-sync.md`](upstream-sync.md) §11（升级后的反射回归）、
-> [`lessons.md`](lessons.md) §2（踩过的坑）。
+> 解析）与 [`upstream-sync.md`](upstream-sync.md) §11（升级后的反射回归）。
 
 ---
 
@@ -50,7 +49,7 @@
 ## 3. 我们怎么读它：三条判据
 
 原文只给了方向，落地时必须自己划边界，否则「凡是混淆名都不许出现」会变成不可执行的教条。
-本仓库的判据如下（`docs/lessons.md` §2 与 `docs/hook-target.md` 的全部纪律都从这三条推出）。
+本仓库的判据如下（`docs/hook-target.md` 的全部纪律都从这三条推出）。
 
 ### 3.1 判据一：区分「混淆名」与「稳定锚点」
 
@@ -87,7 +86,7 @@
 
 - **唯一性**：候选数 != 1 就报错，绝不 best-effort 挑一个。理由是不对称 —— 在宿主里调错方法会
   静默污染弹层，而抛错只是「这一版没有 Folia 项 + 一条可读日志」。（`HostMenuDiscovery` 的
-  `unique(...)`；`docs/lessons.md` §2.3）
+  `unique(...)`）
 - **缓存**（原文第 6 条）：解析结果写 `host-targets.json`，按 `spwVersion` 键控，同一 build 之后
   每次启动零成本；`Method`/`Field` 句柄一次性解析并缓存（`@Volatile` + 双检），**状态值每次实时
   读，不回放缓存**。字节码索引约 1.3–1.5 s，**绝不允许进 `start()` 同步路径**。
@@ -105,14 +104,12 @@
 | 保留一个混淆名常量 | 必须写在 `*_FALLBACK` 命名下 + 注释说明「为什么它只是兜底」+ 兜底失败不抛 | `FoliaPlaybackControls.kt` |
 | 用宿主新 API | 先确认「接口方法在该版本是否存在」；不存在时**不调用**（不是 catch 了事） | `HostTargets.Version` |
 | 加一个新 profile | 可以，但它是**回归基准**，不是适配机制；未知 build 不需要新行 | `HostTargets.PROFILES` |
-| 升级宿主版本 | 跑 `HostMenuDiscoveryTest` / `FoliaPlaybackControlsTest`（真实宿主 jar）+ `repro/VerifyResolver2` | `upstream-sync.md` §11 |
+| 升级宿主版本 | 跑 `HostMenuDiscoveryTest` / `FoliaPlaybackControlsTest`（真实宿主 jar）并在真实 SPW 中冒烟 | `upstream-sync.md` §11 |
 
 **明确不属于本文管辖的**：插件自己的类名/方法名、协议字段、设置树键名、CSS 类名、上游 Folia
 （`work/folia/**`）内部标识符 —— 那些不在 R8 的射程内。
 
-> **本仓库的现状与待办**见 [`obfuscation-audit.md`](obfuscation-audit.md)：2026-12-06 的一次
-> 全仓审计（高 3 / 中 4 / 低 5），含已修项、待办项，以及一条**必须读的勘误** ——
-> 「字段名 == getter 名」不是 R8 的保证，按它配对会在某些类上静默错配。
+> 经验：**「字段名 == getter 名」不是 R8 的保证**，按它配对会在某些类上静默错配；配对逻辑改动前先实测。
 
 ---
 

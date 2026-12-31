@@ -28,8 +28,7 @@
 **播放页右下角的入口**（不在本表里，因为它不在配置页）：那颗控制是 Folia 自己的
 `SlideActionButton` —— 左端（`data-spw-chrome="mod-market-entry"`）进模组市场，右端
 （`data-spw-chrome="player-background"`）开播放页设置面板。**鼠标穿透时整颗隐藏**，恢复靠
-`Ctrl+Alt+B` / `Ctrl+Alt+Shift+G` 或右上齿轮，见 [`docs/lessons.md`](lessons.md) §4 与
-[`docs/mod-system.md`](mod-system.md) §5.1.1。
+`Ctrl+Alt+B` / `Ctrl+Alt+Shift+G` 或右上齿轮，见 [`docs/mod-system.md`](mod-system.md) §5.1.1。
 
 逃生口：配置页「支持与反馈 → 出现问题」不依赖播放窗口，播放窗口打不开时照样能用 ——
 这正是它存在的理由。
@@ -90,8 +89,8 @@
 - **SPW 配置页的「帧率」**不在 Folia 上游组件里，而是本仓库 `preference_config.json` +
   Kotlin/宿主/Shim 自己的链路，所以是直接删代码，不涉及构建期剥离。
 
-`verify-all.mjs` 的静态契约会断言「声明的开关都有读取方」「没有读取方处理页面上不存在的开关」
-「每组指向独立 config 文件」「被移动的开关仍保留旧值迁移路径」—— 改配置页后跑它。
+改配置页时保持声明与读取方一致：每个声明的开关都要有读取方，不处理页面上不存在的开关，
+每组指向独立 config 文件，被移动的开关保留旧值迁移路径。
 
 ## 4. 旧设置值的归一化
 

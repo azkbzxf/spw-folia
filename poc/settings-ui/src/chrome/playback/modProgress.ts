@@ -1,6 +1,6 @@
 /* issue #23 · 播放条的模组 slot（**我们自己的**，不是上游 `folium.registries.progressButtons`）。
  *
- * ## 为什么不能复用上游那套注册表（三条硬事实，见 `.scratch/issue23/repo-report.md` §5.3）
+ * ## 为什么不能复用上游那套注册表（三条硬事实）
  *
  * 1. **我们的 surface 根本不渲染 `ProgressBar`。** `ObsBrowserSourceApp.tsx:189-247` 只有
  *    `<VisualizerRenderer>` 与 `<ObsNowPlayingCard>`（`:229` 还写死 `isPlayerChromeHidden={true}`），
@@ -9,8 +9,7 @@
  * 2. **注册表要由模组 client 填充，而 client loader 需要 `window.electron.mods`**
  *    （`mods/runtime/clientLoader.ts:255-263` + `mods/ipc.ts:21-23`）。
  * 3. **我们的播放条有独立的 DOM 契约**（`docs/playback-controls.md` §4 + `PlaybackBar.tsx:30-41`）：
- *    改 `.spw-playback-play` / `.spw-playback-step` / `.spw-playback-icon` 会让
- *    `verify-click-zones.mjs` FAIL —— 那是门禁，不是建议。
+ *    不要改动 `.spw-playback-play` / `.spw-playback-step` / `.spw-playback-icon` 的既有语义。
  *
  * ⇒ 播放条自己持有一张**同形状**的本地 slot 表，只读 Shim 转发过来的
  * `window.__SPW_FOLIA_MOD_PROGRESS__`（`{id,slot,order,mount}` 数组 + 订阅者）。

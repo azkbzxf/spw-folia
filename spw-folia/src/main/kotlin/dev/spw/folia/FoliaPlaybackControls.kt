@@ -670,7 +670,7 @@ internal object FoliaPlaybackControls {
                     /* 1.20 的队列字段是 `List<androidx.compose.ui.?<E>>` —— 元素被包在一个
                      * **泛型包装类**里，`E` 在运行时被擦成 `Object`。
                      *
-                     * 实测（`javap` + 反射，见 `.scratch/QueueProbe2.java`）：
+                     * 实测（`javap` + 反射）：
                      * ```
                      * field  ?  : java.util.List   generic = java.util.List<androidx.compose.ui.?<E>>
                      * ```

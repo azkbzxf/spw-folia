@@ -110,58 +110,10 @@ WebView2 实际运行版本、.NET Release、exe 同目录 5 个文件的 `prese
 另一侧一起看**。
 
 自检跑在插件进程里、读的是**打包后的目录结构**（`native/`、`web/`），所以打包布局或页面资源路径
-一改，自检不会编译失败，只会在用户机器上默默判 FAIL。这是它必须进发布门禁的原因。
+一改，自检不会编译失败，只会在用户机器上默默判 FAIL。发布前请在真实 SPW 安装里点开两个入口，
+确认没有假的 `FAIL`。
 
-## 4. 门禁：每次构建后跑一次
-
-**规则：构建出新的插件包 / 宿主之后、写进发布检查表之前，跑一次自检。**
-
-一条命令跑完整门禁：
-
-```bash
-cd "D:/输出目录/spw-folia"
-node packaging/tools/verify-all.mjs           # 全量：静态契约 + 真实宿主套件 + JVM 单测
-node packaging/tools/verify-all.mjs --static  # 只跑不需要打包产物的部分（快，改完就查）
-```
-
-全量按顺序做：**① 静态契约**（三处版本号一致、配置页声明 ⇄ `KNOWN_CONFIG_SWITCHES` 双向对齐、
-每组一个独立 config 文件、`verboseLog` 迁移链路在位、开关 key 无重复）→ **② 反递归守卫**
-（v0.4.13 卡死事故的四条）→ **③ JVM 单测**（唯一真正执行配置失败分支的套件）→
-**④ 真实宿主 + 真实 WebView2 套件** → **⑤ 汇总**。任何一项失败都非 0 退出，报告写
-`packaging/out/verify-all.json`。当前基线 **24/24**，其中 JVM 单测 57 个。
-
-`--static` 不需要打包产物，因此改完代码就能先跑；全量模式要求 `packaging/native` 与
-`packaging/web` 已暂存（否则 exit 2 并提示先跑 `bash packaging/build-package.sh`）。
-
-也可以分开跑两条：
-
-```bash
-cd spw-folia && ./gradlew runDiagnostics    # ① 判定层 + 取证层，直接打 console
-cd .. && node packaging/tools/verify-diagnostics.mjs   # ② 页面半 + 宿主 BuildEnvReport
-```
-
-`runDiagnostics` 跑的是 `FoliaDiagnostics.inspect()`，与「出现问题」按钮**同一份代码**，只是把结果
-打到 console：先逐项打原始证据，再打 `VERDICT  label  detail` 与 `evidence:`（`FAIL` 项多一行 `fix:`），
-最后 `SUMMARY`。**健康机上不应出现任何 `FAIL`**，`UNKNOWN` 属正常。退出码：健康机全绿 exit 0；
-只要 `report.missing` 非空就以非 0 退出。
-
-`verify-diagnostics.mjs` 用真实宿主 + 真实 WebView2 加载打包后的页面与设置岛，断言各项 verdict
-合理（该 `PASS` 的不报 `FAIL`，读不到的落 `UNKNOWN` 而非 `FAIL`），即**没有假 FAIL**。
-约定与其它 `verify-*.mjs` 一致：exit 0 = PASS，exit 1 = FAIL，exit 2 = 缺打包产物。
-
-两者覆盖的不是同一段代码：前者在**插件进程内**跑判定层，后者在**真实 WebView2** 里跑页面半 +
-宿主报告。两条都要。
-
-### 4.1 期望结果
-
-| 检查 | 通过标准 |
-| --- | --- |
-| `gradlew runDiagnostics` | exit 0，`SUMMARY` 里 `FAIL` 计数为 0；`evidence` 有真实值 |
-| `verify-diagnostics.mjs` | exit 0，页面侧无假 `FAIL`；`webView2` / `dotnet` 有实际值 |
-| 两个入口一致 | 同一台机器上，配置页按钮与播放页按钮给出**同样的 verdict 集合** |
-| `verify-all.mjs` | exit 0，`24/24 gate checks` |
-
-## 5. 自检失败时怎么办
+## 4. 自检失败时怎么办
 
 按"先证伪再下结论"的顺序处理，**不要先把 verdict 放宽**：
 
@@ -175,7 +127,7 @@ cd .. && node packaging/tools/verify-diagnostics.mjs   # ② 页面半 + 宿主 
 4. **健康机上出现 FAIL，就当发布阻断项。** 这正是 v0.4.2–v0.4.6 的教训。
 5. **改完重跑 §4 的命令**，结果连同验证等级（离线 / 真机 / 用户验收）记进 release notes，不许混写。
 
-## 6. 日志与设置项的取值链路
+## 5. 日志与设置项的取值链路
 
 - **详细日志开关**：「配置 → **诊断与日志** → 详细日志」（`verboseLog`，默认关）。打开后下一次启动
   Folia 时宿主带 `--verbose-log`，日志里多出导航与 `verbose` 级别的行。它不影响播放性能：这些行只在

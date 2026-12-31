@@ -40,7 +40,7 @@ SPW（Kotlin 插件）
 
 ### 2.1 文件集与编译
 
-目录 `poc/audio/native/`，命名空间 `SpwFolia.Audio`，C# 5 语法（in-box csc 4.0.30319 / .NET Framework 4.8），
+目录 `poc/webview/host/audio/`，命名空间 `SpwFolia.Audio`，C# 5 语法（in-box csc 4.0.30319 / .NET Framework 4.8），
 **无外部包**（未使用 NAudio，COM interop 手写）。
 
 | 文件 | 作用 | 进宿主 exe |
@@ -50,19 +50,10 @@ SPW（Kotlin 插件）
 | `FoliaAudioMapper.cs` | `Shape()` / `Breath()` / `PausedPayload()`（页面契约的 gamma 与呼吸） | ✅ |
 | `LoopbackAnalyzer.cs` | 采集线程、帧调度、静音帧、设备切换/恢复、节拍队列、`ISpectrumSink`、统计 | ✅ |
 | `SharedAudioRing.cs` | 可选 file-backed MMF 环形缓冲（v2 布局，JVM 可读） | ✅（默认不启用） |
-| `Program.cs` | 独立测量 harness（JSONL/CSV/stats/selftest/describe），**有 Main，不进宿主** | ❌ |
-
-```bash
-cd poc/audio/native && ./build.sh     # 产出 spw-folia-spectrum.exe（等价：build.bat）
-```
 
 宿主 exe 的编译集 = `AudioInterop + SpectrumAnalyzer + FoliaAudioMapper + SharedAudioRing + LoopbackAnalyzer`
-（**不含 `Program.cs`**）；要求 C# 5、无 Main、无 WPF/UI 依赖。它支持 float32/int16/int24/int32 与
+（`poc/webview/host/build.sh` 显式列出）；要求 C# 5、无 Main、无 WPF/UI 依赖。它支持 float32/int16/int24/int32 与
 WAVEFORMATEXTENSIBLE 的 mix format。
-
-> **两处副本必须同步**：宿主实际编译的是 `poc/webview/host/audio/*.cs`（`poc/webview/host/build.sh` 显式列这五个
-> 文件），它由 `poc/audio/native/` 拷过去。当前两份并不完全一致：宿主副本的节拍检测仍是 120 ms 不应期且没有
-> 上升沿判据（`poc/audio/native` 已改成 180 ms + `BeatRiseMin`）。改算法时两处一起改，否则改的是不发货的那份。
 
 ### 2.2 公共 API
 
@@ -159,8 +150,7 @@ spw-folia-spectrum.exe --read-shm measure/audio.shm       # 读环（调试）
 - 布局：`magic="SPWF"(0x46575053)`、`version=2`、header 64 B、slot 1536 B × 256（slot 内含 seq/ts/pos/specLen/
   raw + shaped bands/rms/agc/beatStrength/latency/flags/spectrum bytes）。
 - 写入顺序：先写 slot 内容 → 发布 `slot.seq` → 发布 `header.writeSeq`；读者按 `writeSeq` 追帧，跳过被覆盖或
-  撕裂的 slot。默认路径在系统临时目录下；JVM 读端 = `poc/audio/src/spwfolia/audio/SharedAudioRing.kt` 的
-  `SpectrumReader`。
+  撕裂的 slot。默认路径在系统临时目录下。
 
 ---
 
@@ -210,12 +200,9 @@ byte = clamp( (20*log10(mag) + 100) / 70 * 255 , 0, 255 )
 
 ### 5.1 文件与集成
 
-- 单文件 `poc/audio/kotlin/dev/spw/folia/PlaybackTimeline.kt`（package `dev.spw.folia`，纯 JDK/Kotlin stdlib，
-  无协程依赖）。插件里另有 `spw-folia/src/main/kotlin/dev/spw/folia/PlaybackTimeline.kt`：它在基线之上带有
-  issue #16 的陈旧 paused 自愈，以及本节描述的「只有时钟真的推进才报 `INTERPOLATED`」的线上语义。
-  对外发布以插件副本为准；通用算法改动要同时落两处，插件专属语义不要倒灌进纯算法基线而不补测试。
-- 无 Gradle 也可构建：`poc/audio/build-kotlin.sh` 用 Gradle 缓存里的 `kotlin-compiler-embeddable` 编译，
-  `./run-tests.sh` 跑全部测试。
+- 单文件 `spw-folia/src/main/kotlin/dev/spw/folia/PlaybackTimeline.kt`（package `dev.spw.folia`，纯 JDK/Kotlin stdlib，
+  无协程依赖）：包含 issue #16 的陈旧 paused 自愈，以及本节描述的「只有时钟真的推进才报 `INTERPOLATED`」语义。
+  单元测试在 `spw-folia/src/test/kotlin/dev/spw/folia/ClockContinuityTest.kt` 等 JUnit 用例里。
 
 ### 5.2 API
 
@@ -328,29 +315,11 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
   - 恰好 3 s 或更短不插；行内 6 个 word 都是 `text: '.'`，第 i 个（0..5）`startTime = start + i * (duration / 6)`、`endTime = start + (i + 1) * (duration / 6)`；`fullText: '......'`，不带 `translation` / `romanization` / `id`。
   - 倒计时的起止用的是**行级** `endTime`（即 SPW 的 `endMs`），不是最后一个字的结束时间；真实行的 `words` / `translation` / `romanization` / `id` 保持 `buildLine` 原样输出。
 - **防重复**：每次 `buildLyricData` 都从原始 `track.lyrics` 映射出新行数组再应用一次，不把结果写回 `track.lyrics`，所以重复发布（`config` 重算 / 设置变更）不会叠加。规则本身也是幂等的：插入的倒计时行把空隙填满（首行起点变成 0.5s、行间只剩 0.05s 边距），再应用一次不再满足 `>3s`；与上游一致，**不**另加「发现已有 `......` 跳过」的捷径——输入本来就有 `......` 行时仍按同一规则补足其它空隙。
-- **为什么本地镜像而不 import 上游**：`vite.config.ts` 的 `STUB_RULES` 把上游源码 importer 的 `lyrics/parserCore` 映射到 `src/stubs/lyricsParserCore.ts`（其中 `attachInterludes` 是原样返回的占位实现），但这条规则对 publisher 不生效：publisher 直接 `import '@/utils/lyrics/parserCore'` 会绕开 stub 拉到真实解析器，把 TTML、`xmldom` 以及 LRC/YRC/QRC/KRC/… 全部解析逻辑拖进设置窗 bundle；干净检出里 `poc/settings-ui` 也没有 `@applemusic-like-lyrics/ttml`、`@xmldom/xmldom` 依赖。`publisher/interludes.ts` 因此只镜像 `attachInterludes` 的纯计时逻辑（零运行时依赖）；上游若改阈值 / 形状，同步改它和 `poc/settings-ui/scripts/check-interlude-countdown.mjs`。
+- **为什么本地镜像而不 import 上游**：`vite.config.ts` 的 `STUB_RULES` 把上游源码 importer 的 `lyrics/parserCore` 映射到 `src/stubs/lyricsParserCore.ts`（其中 `attachInterludes` 是原样返回的占位实现），但这条规则对 publisher 不生效：publisher 直接 `import '@/utils/lyrics/parserCore'` 会绕开 stub 拉到真实解析器，把 TTML、`xmldom` 以及 LRC/YRC/QRC/KRC/… 全部解析逻辑拖进设置窗 bundle；干净检出里 `poc/settings-ui` 也没有 `@applemusic-like-lyrics/ttml`、`@xmldom/xmldom` 依赖。`publisher/interludes.ts` 因此只镜像 `attachInterludes` 的纯计时逻辑（零运行时依赖）；上游若改阈值 / 形状，需手工同步 `publisher/interludes.ts`。
 - **不受影响的两处消费方**：`useConfigPublisher.ts` 的 `toPublisherLyrics` 与 `model/currentLyric.ts` 的 `currentLyricText` 读取的是桥的原始输入 `inputs.lyrics`（SPW 协议行或宿主给的 Folia `LyricData`），不是发布出去的 `config.lyrics`；倒计时行只存在于发布给播放器页的 `LyricData.lines` 中，设置岛的「当前行」不会被 `......` 抢走。
-- **回归**：`node poc/settings-ui/scripts/check-interlude-countdown.mjs`（纯 Node，无浏览器 / 网络）；通过 `registerHooks` 换掉 `config.ts` 里与歌词映射无关的重依赖，执行真实的 `buildLyricData` / `buildLine` / `attachInterludes`，覆盖长前奏、3 s 边界、中段空隙、多段混合、译文 / 罗马音 / id / words 保留、输入不变、重复调用幂等与输入自带 `......` 行的上游行为。
-
 ---
 
-## 7. HostPlaybackProbe（宿主真实位置反射探测，未接线）
-
-- 文件 `poc/audio/src/spwfolia/probe/HostPlaybackProbe.kt`（+ `tests/spwfolia/probe/HostPlaybackProbeTest.kt`）。
-  动机：Workshop API 的 1 Hz 是插件侧唯一权威时间源，但宿主进程内其实能反射读到 Pisces 播放器位置。
-- 解析顺序（全程 try/catch，失败返回 null，绝不抛给插件）：`PlaybackController` 静态 `INSTANCE` → 其
-  `PlaybackService` 字段 → 类层次上无参且返回 `PiscesPlayer` 的方法 → 在 player 上枚举 public 无参 `long/int`
-  getter，用两次采样（间隔 120 ms）的**递增性** + 调用方 `hintPositionMs` 判定哪个是位置。失败每 2 s 重试，
-  最多 10 次。
-- `TimelineController.hostClock` 若传入该 source，`positionMs()` 会以 ≤10 Hz（`HOST_CLOCK_MIN_INTERVAL_NANOS
-  = 100 ms`）把真实位置**当作一次普通位置更新**喂进时间线，走同一套漂移/软修正逻辑，不会硬跳。
-- **现状：未接线**。插件不构造 `HostPlaybackProbe`、不传 `hostClock`，也没有对应配置开关；只有文件与单元
-  测试在。启用前必须考虑 R8 改名（类/方法名随 SPW 版本变）、线程竞争、版本绑定——收益（插值已够用）不足以
-  抵消这些风险，所以默认路径保持纯插值。
-
----
-
-## 8. 已知限制
+## 7. 已知限制
 
 - **只抓 shared-mode 渲染流**：播放器若用 ASIO/独占模式（WASAPI exclusive），loopback 抓不到，表现为静音帧 →
   呼吸降级，不报错。SPW 默认 WASAPI/共享，正常。
@@ -377,30 +346,12 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
 
 ---
 
-## 9. 维护入口
+## 8. 维护入口
 
 | 路径 | 说明 |
 |---|---|
-| `poc/audio/native/*.cs` | 分析器源码（§2.1 逐文件说明），`build.sh` / `build.bat` 用 in-box csc 编译 |
-| `poc/webview/host/audio/*.cs` | **宿主实际编译的五份副本**，改算法时与 `poc/audio/native/` 同步 |
+| `poc/webview/host/audio/*.cs` | 分析器源码（§2.1 逐文件说明），随宿主由 `poc/webview/host/build.sh` 编译 |
 | `poc/webview/host/AudioProvider.cs` | 宿主音频接缝：`LoopbackAudioProvider` / `SyntheticAudioProvider`（呼吸兜底）/ `StdinAudioProvider`（调试注入）+ `AudioRouter`（`audioMode`） |
-| `poc/audio/kotlin/dev/spw/folia/PlaybackTimeline.kt` | 时间线单文件（`PlaybackTimeline` + `TimelineController` + 回调接口） |
-| `spw-folia/src/main/kotlin/dev/spw/folia/PlaybackTimeline.kt` | 插件实际使用的副本：基线 + issue #16 自愈 + §5.3 的时钟推进语义（单元测试在 `spw-folia/src/test/.../ClockContinuityTest.kt`） |
+| `spw-folia/src/main/kotlin/dev/spw/folia/PlaybackTimeline.kt` | 时间线单文件（`PlaybackTimeline` + `TimelineController` + 回调接口）：issue #16 自愈 + §5.3 的时钟推进语义 |
 | `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlaybackExtension.kt` | 与 SPW `PlaybackExtensionPoint` 的接线、曲目/封面/歌词回调 |
-| `poc/audio/src/spwfolia/**` | Kotlin 侧镜像：`FoliaAudioState.kt`、`SharedAudioRing.kt`（`SpectrumReader`）、`probe/HostPlaybackProbe.kt`（未接线，§7） |
-| `poc/audio/tests/**` | `PlaybackTimelineTest` / `SpectrumReaderTest` / `HostPlaybackProbeTest`（`main()` 断言式，`run-tests.sh` 驱动） |
-| `poc/audio/build-kotlin.sh` / `run-tests.sh` | 无 Gradle 的 Kotlin 编译/测试脚本（编译器取自 Gradle 缓存） |
-| `poc/audio/tools/*.py` | `gen_test_audio.py`（合成测试 WAV：单音/踢鼓/标定扫频）、`analyze_capture.py`（JSONL 分析：fps/延迟/频带/标定/BPM） |
-
-```bash
-cd poc/audio/native && ./build.sh && ./spw-folia-spectrum.exe --selftest    # 编译 + 自检
-
-cd poc/audio && python tools/gen_test_audio.py measure                      # 合成测试音
-pwsh -Command "$p=New-Object System.Media.SoundPlayer '<abs>\measure\tones48.wav'; $p.PlayLooping(); Start-Sleep 30; $p.Stop()"
-cd native && ./spw-folia-spectrum.exe --seconds 8 --perf --stats-json       # CPU / 延迟
-cd .. && python tools/analyze_capture.py measure/tones.capture.jsonl --label tones
-
-cd poc/audio && ./build-kotlin.sh && ./run-tests.sh [measure/audio.shm]     # Kotlin 测试（可带 shm 端到端）
-```
-
-Windows GBK 控制台跑 Python 分析器时设 `PYTHONIOENCODING=utf-8`。
+| `spw-folia/src/test/kotlin/dev/spw/folia/**` | JUnit 单测（时间线、配置同步、诊断、播放控制、模组、宿主反射等） |

@@ -24,8 +24,7 @@
 // incapable of painting a splash, whatever URL LivePreview.tsx builds and whatever the PreviewShim
 // does with the query string.
 //
-// Pure functions (no fs, no process): stage-web.mjs wires them into the build, and
-// packaging/tools/verify-splash-gates.mjs drives the same code in both directions.
+// Pure functions (no fs, no process): stage-web.mjs wires them into the build in both directions.
 
 /** The splash element id used by upstream index.html / src/utils/appSplash.ts. */
 export const SPLASH_ID = 'app-splash';

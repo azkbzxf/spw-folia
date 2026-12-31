@@ -12,8 +12,8 @@
  * ## 四态而不是两态
  *
  * `loading` / `ready` / `offline` / `empty`。**「离线」绝不能等于「没有模组」** —— 那是两种完全不同的
- * 事实，混在一起会让用户在断网时以为市场是空的（`docs/lessons.md` 对「无法判定 ≠ 失败」的同一条纪律，
- * 见 `chrome/ProblemReportPanel.tsx` 的四态判决）。`empty` 只用于「catalog 拿到了、但没有可显示的条目」。
+ * 事实，混在一起会让用户在断网时以为市场是空的（同一条「无法判定 ≠ 失败」纪律，见
+ * `chrome/ProblemReportPanel.tsx` 的四态判决）。`empty` 只用于「catalog 拿到了、但没有可显示的条目」。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -300,7 +300,7 @@ const fromDiskOrLoading = (): CatalogState => {
  *
  * 关键一条：**已经画出来的清单不能因为一次失败而消失**。用户在断网时打开市场，看到的应该是
  * 「缓存 + 离线提示」，而不是上一次明明能用的清单突然变空 —— 后者是「无法判定 ≠ 失败」那条纪律
- * 的反面（`docs/lessons.md`）。所以 `offline` 只在手上什么都没有时才成为状态；有缓存时它只是
+ * 的反面。所以 `offline` 只在手上什么都没有时才成为状态；有缓存时它只是
  * `reason`，`status` 仍是 `ready`。
  */
 const mergeRefresh = (current: CatalogState, next: CatalogState): CatalogState => {

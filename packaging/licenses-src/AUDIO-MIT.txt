@@ -21,10 +21,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Applies to the WASAPI loopback / FFT analyzer sources compiled into the native host:
-  poc/audio/native/AudioInterop.cs
-  poc/audio/native/SpectrumAnalyzer.cs
-  poc/audio/native/FoliaAudioMapper.cs
-  poc/audio/native/SharedAudioRing.cs
-  poc/audio/native/LoopbackAnalyzer.cs
+  poc/webview/host/audio/AudioInterop.cs
+  poc/webview/host/audio/SpectrumAnalyzer.cs
+  poc/webview/host/audio/FoliaAudioMapper.cs
+  poc/webview/host/audio/SharedAudioRing.cs
+  poc/webview/host/audio/LoopbackAnalyzer.cs
 These files carry `SPDX-License-Identifier: MIT` headers in the source repository.
 No third-party audio libraries (no NAudio, no FFTW) are used.

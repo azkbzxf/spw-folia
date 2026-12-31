@@ -136,7 +136,7 @@ const ModMount: React.FC<{
 
 /**
  * 一个 slot 的全部模组按钮。注册表为空时**什么都不渲染**（没有多余节点、不影响播放条的布局与
- * `verify-click-zones.mjs` 数的那些 class）。
+ * 自动化所依赖的那些 class）。
  */
 const ModSlot: React.FC<ModSlotProps> = ({ slot, rootRef, clockRef, durationMs, onSeekMs }) => {
     const [buttons, setButtons] = React.useState<ModProgressButton[]>(() => readModProgressButtons().filter(item => item.slot === slot));
@@ -197,8 +197,8 @@ const ModSlot: React.FC<ModSlotProps> = ({ slot, rootRef, clockRef, durationMs, 
      * （`[data-spw-mod-slot]` 数 = 0）。返回 `null` 时页面上什么都不留，于是「没读到」和「读到了但被
      * 过滤掉」在外部看起来完全一样 —— 那正是这类问题最难查的地方。
      *
-     * 属性里不写函数或大对象，只写数字和 id，所以对 DOM 体积没有影响；`verify-click-zones` 数的是
-     * `.spw-playback-*` 那些 class，这个空 span 不会被它当成控件。 */
+     * 属性里不写函数或大对象，只写数字和 id，所以对 DOM 体积没有影响；自动化数的是
+     * `.spw-playback-*` 那些 class，这个空 span 不会被当成控件。 */
     if (visible.length === 0) {
         return (
             <span

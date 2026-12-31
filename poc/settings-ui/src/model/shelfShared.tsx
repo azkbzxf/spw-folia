@@ -22,8 +22,8 @@ export const RANDOM_VISUALIZER_CHOICE = '__random__';
  * 放宽成 string 会在调用处丢类型安全（tsc 基线里一条都不许新增）。`import type` 在编译期被抹掉，
  * 不会在运行期把 `settings.ts` / `modStyles.ts` 拖进静态路径。
  *
- * issue #23：`ModStyleMode` 是**并列**成员而不是 `StyleMode` 的一部分 —— 后者是上游闭集，并进
- * `mod:` 会让 `check-style-sync.mjs` 报「StyleMode 联合多成员」（见 `modStyles.ts` 文件头）。
+ * issue #23：`ModStyleMode` 是**并列**成员而不是 `StyleMode` 的一部分 —— 后者是上游闭集，
+ * 不能把 `mod:` 并进 `StyleMode`（见 `modStyles.ts` 文件头）。
  */
 export type ShelfValue = StyleMode | ModStyleMode | typeof RANDOM_VISUALIZER_CHOICE;
 

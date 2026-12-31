@@ -6,7 +6,7 @@
 
 - 上游源码：`work/folia/folia-major-main`（Folia **0.8.6**，AGPL-3.0，只读副本）
 - 插件侧清单：`poc/settings-ui/src/model/styles.tsx`（样式壳）与 `src/model/settings.ts` 的 `STYLE_MODE_SHELF_ORDER`
-- 同步闸门：`poc/settings-ui/scripts/check-style-sync.mjs`（挂在 `vite build` 上，上游加样式时构建会拦）
+- 上游对照：`work/folia/folia-major-main/src/types/visualizerModes.ts` 与各 `entry.tsx`；本地清单由模块加载期断言自检
 
 ## 1. 20 种样式（货架顺序 = `order` 升序，与上游完全一致）
 
@@ -69,9 +69,9 @@
 | `prewarm` `prewarmWhenIdle` | 启动时提前做的活（雾笺的着色器编译） |
 
 货架顺序在插件侧存两份：`styles.tsx` 的 `STYLE_ENTRIES`（mode + order）和 `settings.ts` 的
-`STYLE_MODE_SHELF_ORDER`（随机池与归一化用）。两份在模块加载时比对，不一致直接抛错；再往前的上游一致性由
-`check-style-sync.mjs` 按上游 `entry.tsx` 与 `tuning.ts` 校验，`--write` 只自动补纯 id 列表（`vite.config.ts`
-的 `STYLE_MODES`、`make-thumbs.mjs` 的 `MODES`、`Overlay.js` 的 `MODES`），`styles.tsx` / `settings.ts` /
+`STYLE_MODE_SHELF_ORDER`（随机池与归一化用）。两份在模块加载时比对，不一致直接抛错。与上游的一致性需要
+按上游 `entry.tsx` 与 `tuning.ts` 人工核对，并同步纯 id 列表（`vite.config.ts` 的 `STYLE_MODES`、
+`make-thumbs.mjs` 的 `MODES`、`Overlay.js` 的 `MODES`）；`styles.tsx` / `settings.ts` /
 `transparencyCompat.ts` 需要人判断。
 
 ## 3. 动感效果（智能动感模式）

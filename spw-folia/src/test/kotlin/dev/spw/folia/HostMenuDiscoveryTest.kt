@@ -25,8 +25,7 @@ import java.io.File
  *  1. `SPW_HOST_JAR` 环境变量（CI / 别的机器）；
  *  2. 本机 Steam 安装目录。
  *
- * 一个都没有就 `assumeTrue` 跳过 —— **跳过不等于通过**：`verify-all.mjs` 的纪律是「skipped 不计入
- * passed」，这条也照那个规矩（`assumeTrue` 在 Surefire 里记 skip）。
+ * 一个都没有就 `assumeTrue` 跳过 —— **跳过不等于通过**（`assumeTrue` 在 Surefire 里记 skip）。
  *
  * ## 断言什么
  *

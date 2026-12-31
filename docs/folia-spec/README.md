@@ -33,7 +33,7 @@ chrome 与设置界面。这套文档说明**它现在是什么样、怎么用�
    `ObsBrowserSourceConfig`（≤10Hz、去重）后 `pushConfig`，`Shim.deliver('config')` 是播放页唯一的 config 入口。
    不要另造一份「设置页以为的」配置。
 4. **样式 = 上游 `entry.tsx` 的注册项**：货架顺序是 `order` 升序（商籁10 … 静止130），第 16 个中文是
-   **镜台**不是「铭台」，顺序与中文名双向校验（`check-style-sync.mjs` + 模块加载期断言）。
+   **镜台**不是「铭台」，顺序与中文名在模块加载期断言。
 5. **tuning 必须 defaults-first 合并**：上游的 `apply` 原样存 bag，少一个键会让渲染器算出 `NaN` 并静默丢整个
    构图。插件在持久化层与发布层各打一次底。
 6. **注入页做不到的事在构建期裁掉**：节拍效果、和声字幕、罗马音、上传类控件都不显示成死开关，裁剪由
@@ -43,7 +43,7 @@ chrome 与设置界面。这套文档说明**它现在是什么样、怎么用�
 
 | 要做的事 | 看/改哪里 |
 |---|---|
-| 加新样式、跟上上游版本 | [`upstream-sync.md`](../upstream-sync.md) + `poc/settings-ui/scripts/check-style-sync.mjs` |
+| 加新样式、跟上上游版本 | [`upstream-sync.md`](../upstream-sync.md) + 上游 `src/components/visualizer/<mode>/entry.tsx` |
 | 改样式调参或默认值 | [`tunings.md`](tunings.md) §1/§4 |
 | 改设置窗口控件 | [`settings-ui.md`](settings-ui.md) §6 |
 | 改渲染输入、字幕、音频 | [`runtime-contracts.md`](runtime-contracts.md) §2/§7/§8 |

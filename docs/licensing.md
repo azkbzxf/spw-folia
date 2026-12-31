@@ -65,7 +65,7 @@ commit `770fe5c925249bd1ae43b91cf067cfd819c777ed`）。
 | ② 只作行为参考、未复制代码 | spw-island（GPL-3.0） | 放致谢，写明"未复制源码、不随包分发"，**不写进第三方组件表** |
 | ③ 本项目原创 | Kotlin 插件、C# 宿主、设置岛、WASAPI 环回分析 | **不列进第三方组件**；原创代码不需要为了强调"自主实现"而占第三方声明的位置 |
 
-WASAPI 环回分析（`poc/audio/native/*.cs`）是 ③：自己写的、无第三方音频库，
+WASAPI 环回分析（`poc/webview/host/audio/*.cs`）是 ③：自己写的、无第三方音频库，
 源码文件带 `SPDX-License-Identifier: MIT`。它被编译进 AGPL 分发的宿主 exe，所以
 **分发出去的二进制是 AGPL-3.0**；MIT 只描述该源码文件本身的许可，不是第三方组件。
 

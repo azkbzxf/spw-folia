@@ -383,8 +383,8 @@ namespace SpwFolia
         /// <summary>
         /// Player-page transparent background (Folia's `transparentPlayerBackground`): the page paints
         /// its own background fully transparent and the host keys that colour out of the window, so the
-        /// desktop (or anything behind the window) really shows through. Verified with
-        /// repro/transparency-runtime-probe.cs — the key can be toggled on a live WebView2 surface.
+        /// desktop (or anything behind the window) really shows through. The key can be toggled on
+        /// a live WebView2 surface.
         /// </summary>
         private void ApplyTransparencyFromSettings()
         {

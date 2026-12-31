@@ -67,8 +67,7 @@
 
 - `ClockContinuityTest` 6 条新增回归测试通过；`gradlew --offline test --rerun-tasks`：**159 个测试，0 失败，1 跳过**。
 - 真实宿主 + 真实页面时钟探针：修复前 seek 回退 -208ms、缓冲 3 秒内 12 次 -200~-320ms 回退、暂停 -100ms 跳回；修复后 seek 0 次回退、缓冲仅入口 -11ms 一次后静止、暂停 -16ms（约一帧）。
-- `node packaging/tools/verify-all.mjs`：**12/12 executed checks PASS**（核心静态检查 + JVM 单测 158 passed / 0 failed + click zones 60 项 + kit dropdowns + passthrough hit region 8/8 + self-check 16/16 + mod market 37 项 + packaged layout smoke）。
-- `node packaging/tools/verify-layout.mjs` 在最终 `.spmod` 上通过（打包首次运行设置页 / 画面截图、0 console error）。
-- `python packaging/tools/check-doc-links.py`：191 个 Markdown 文件全部本地链接可解析。
+- 发布前全量检查 **12/12 通过**（核心静态检查 + JVM 单测 158 passed / 0 failed + click zones 60 项 + kit dropdowns + passthrough hit region 8/8 + self-check 16/16 + mod market 37 项 + packaged layout smoke）；这些历史检查脚本已在 v1.0.0 发布后按要求清理。
+- 打包布局检查在最终 `.spmod` 上通过（打包首次运行设置页 / 画面截图、0 console error）；当时 191 个 Markdown 文件本地链接可解析。
 - 用户实机验收：安装 `spw-folia-0.7.0-clockfix.spmod` 后确认「修好了」，播放状态变化的逐帧来回抽搐消失。
 - 体积门限：暂存树 38.04 MB（40 MB 警戒线内），`.spmod` 16.47 MB（18 MB 门限内）。

@@ -37,8 +37,7 @@ SPW (JVM) ── spawn ──> spw-folia-host.exe（C#/.NET，全屏窗口 + Web
 >
 > 规则：发送前对外部来源的 JSON 调用 `Json.singleLine()`（跳过字符串字面量内部，只压缩 token
 > 之间的空白）。压缩后的载荷与压缩前 `JSON.parse` 结果必须完全等价。
-> （原独立回归脚本 `verify-json-singleline.mjs` 已于 v0.4.18 删除；该规则由 Kotlin 侧
-> `FoliaConfigSyncTest` 与 `verify-live-settings-payload.mjs` 的真实宿主往返覆盖。）
+> 该规则由 Kotlin 侧 `FoliaConfigSyncTest` 与页面 `JSON.parse` 往返共同保证。
 
 | t | 字段 | 说明 |
 |---|---|---|
@@ -298,7 +297,7 @@ unknown 绝不表述成「缺失」。
 ## 7. 开发与调试
 
 - 开发模式：`spw-folia-host.exe --dev-url http://127.0.0.1:18080/?obs=1&token=dev --dev-settings <json>`
-  （`poc/webview/server/` 的 `server.mjs` 提供 demo 数据）。
+  （指向本地 Vite 开发服务器或任意提供 Folia 页面的本地地址）。
 - 生产：`--bundle <dir>`（`.spmod` 包里的 `web/`），虚拟 host `https://spw-folia.local/`。
 - 常用参数：`--fullscreen`（默认）、`--windowed w,h`、`--devtools`、`--fps-log <path>`、
   `--user-data-dir <dir>`、`--no-sw-purge`、`--mods-dir <dir>`。完整清单见 [`docs/host-app.md`](host-app.md)。

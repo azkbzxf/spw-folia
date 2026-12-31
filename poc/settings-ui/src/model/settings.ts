@@ -99,7 +99,7 @@ export type StyleMode =
 /**
  * 「正在画的歌词样式」：内置样式，或 `mod:<modId>:<vizId>`。
  *
- * `StyleMode` 仍然是上游闭集（`check-style-sync.mjs` 会断言它的成员），所以模组值用
+ * `StyleMode` 仍然是上游闭集，所以模组值用
  * `ModStyleMode` 这个并列类型表达；store 的 `visualizerMode` 两者都收。
  *
  * 为什么是**一个**字段而不是以前的 `visualizerMode` + `modVisualizerMode`：
@@ -460,7 +460,7 @@ interface SettingsState {
     bumpLocalThemeRevision: () => void;
 
     /** v0.4.17 (issue #18 item 2): 「显示播放条」now belongs to this page's own settings tree instead
-     *  of the plugin's 配置 page (see the contract in `.scratch/issue18-contract.md`). The player page
+     *  of the plugin's 配置 page. The player page
      *  reads it to decide whether `PlaybackBar` mounts at all (v0.4.10 behaviour: off means the bar and
      *  its hot zone are both gone). Persisted through the tree like every other page-owned setting;
      *  `applySnapshot` seeds it once from the plugin's legacy injected member so the value an existing

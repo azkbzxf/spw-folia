@@ -491,7 +491,7 @@ export const useConfigPublisher = (): void => {
              *
              * 不判 store 的话会踩到另一个消费者：`--demo` 模式下配置由宿主推（带歌词），设置岛的
              * 发布器只是旁观；此时无条件重推会把宿主的配置换成岛自己那份（没有歌词），
-             * `verify-mod-market.mjs` 的 C2 就会看到「模组挂上了但一个字都没有」。
+             * 播放页就会变成「模组挂上了但一个字都没有」。
              *
              * 三个条件缺一不可：当前确实选着模组样式、该模式已经注册、且我们上次推的不是它。 */
             const intended = useSettingsStore.getState().visualizerMode;

@@ -82,8 +82,8 @@ class PlaybackTimeline(
      * 「not playing」 state (issue #16). The argument is the position just anchored.
      *
      * Kept as a plain `(Double) -> Unit` instead of a logger call on purpose: this file is the
-     * clean-room, stdlib-only timeline that also compiles and unit-tests outside the plugin (see
-     * `poc/audio`), so it must not grow a dependency on the plugin's logging or the Workshop API.
+     * clean-room, stdlib-only timeline, so it must not grow a dependency on the plugin's logging or
+     * the Workshop API.
      * Invoked **outside** the lock, so a caller may write a file or log without stalling the pump.
      */
     private val onSelfHeal: ((positionMs: Double) -> Unit)? = null,

@@ -381,7 +381,6 @@ body.spw-injected {
  * (`Ctrl+Alt+B`, `Ctrl+Alt+Shift+G`) or the always-clickable top-right gear. `display:none` (not
  * `opacity:0`) is deliberate — an invisible-but-present button would still sit in the OS-level
  * catcher's region and still take clicks. `App.tsx` stops reporting its rect for the same reason.
- * `docs/lessons.md` §4 records the trade.
  * =========================================================================== */
 .spw-player-capsule {
     position: fixed;
@@ -396,10 +395,10 @@ body.spw-injected {
     width: 48px;
     height: 48px;
     /* `auto`, NOT `none`: `pointer-events` is inherited, and Folia's `SlideActionButton` never declares
-     * it on its circle button — so `none` here made the circle unreachable for a real mouse press while
-     * every gate stayed green (they click through `.click()`, which bypasses hit testing). Upstream sets
+ * it on its circle button — so `none` here made the circle unreachable for a real mouse press while
+ * synthetic clicks bypassed hit testing. Upstream sets
      * `pointer-events-none` on the one thing it wants inert (the track), and that is where inertness
-     * belongs. Measured by `.scratch/issue23/probe-capsule.mjs`. */
+ * belongs. */
     pointer-events: auto;
     transition: opacity 0.25s ease, transform 0.25s ease;
 }
@@ -429,8 +428,7 @@ body.spw-injected {
  *  - **画面本体**穿透（色键像素 + 捕获窗区域外），点桌面；
  *  - **胶囊与齿轮**始终是热区（`App.tsx` 的热区收集无条件上报它们），点按钮。
  *
- * 这条与 `docs/lessons.md` §4 那条「穿透时隐藏一个入口 = 撤掉一条逃生通道」是同一个教训的
- * 第二次记录：逃生通道只能**增加**，不能靠「反正还有热键」把可见入口拿掉 —— 热键是记忆负担，
+ * 教训：逃生通道只能**增加**，不能靠「反正还有热键」把可见入口拿掉 —— 热键是记忆负担，
  * 可见按钮不是。
  *
  * 注意：这里**不再**有任何 `display:none`。如果将来要按需隐藏，必须同时改 `App.tsx` 里
@@ -1002,7 +1000,7 @@ html[data-spw-transparent='true'] .visualizer-still div[class*='bg-[radial-gradi
 /* ===========================================================================
  * issue #23 · mod slots inside the expanded playback bar.
  *
- * These classes are NEW on purpose: `verify-click-zones.mjs` counts
+ * These classes are NEW on purpose: automation counts
  * `.spw-playback-play` / `.spw-playback-step` / `.spw-playback-icon`, so a mod
  * button that borrowed one of them would be counted as a transport control.
  * An empty registry renders no node at all (the components return null), which
@@ -1235,5 +1233,4 @@ html[data-spw-transparent='true'] .visualizer-still div[class*='bg-[radial-gradi
     background-size: 16px 16px;
     background-position: 0 0, 8px 8px;
 }
-
 
