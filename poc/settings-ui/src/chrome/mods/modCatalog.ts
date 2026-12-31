@@ -23,6 +23,12 @@
  * 就是 `null`，缺 `download.sha256` 的条目 `canInstall` 为 false（我们要求校验，宁可不给按钮）。
  */
 
+import {
+    isFoliaRangeCompatible,
+    satisfiesFoliaRange as satisfiesFoliaRangePure,
+    type ModVersion,
+} from './modVersions';
+
 /**
  * 市场基址 —— **全仓唯一的拼写处**。
  *
@@ -530,39 +536,14 @@ export const resetEmbeddedFoliaVersion = (): void => {
     embeddedVersionCache = null;
 };
 
-/** 只认 `X.Y.Z` 前缀（`0.8.2`、`0.8.2-beta1` 都算 `[0,8,2]`）；认不出返回 null。 */
-const parseSemver = (text: string | null | undefined): [number, number, number] | null => {
-    if (typeof text !== 'string') return null;
-    const match = /^\s*(\d+)\.(\d+)\.(\d+)/.exec(text);
-    if (!match) return null;
-    return [Number(match[1]), Number(match[2]), Number(match[3])];
-};
-
-const compareSemver = (a: readonly number[], b: readonly number[]): number =>
-    (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
-
 /**
  * `>=0.8.0 <1.0.0` 这种 catalog 区间是否接受 [version]。
  *
- * 只实现 catalog 里实际出现的两种约束：`>=`/`>` 与 `<`/`<=`。**不认识的写法一律放行** —— 这是
- * 刻意的：这个函数只用来给「可能没跟上」的模组加一句提示，一个没见过的运算符不应该让用户看到
- * 一条毫无依据的警告。
+ * 实现在 `modVersions.ts`（与自动更新判定 `modUpdates.ts` 共用同一份版本/区间规则，包括
+ * 「不认识的写法一律放行」）；这里保留导出与原有调用路径。
  */
-export const satisfiesFoliaRange = (range: string | null, version: [number, number, number] | null): boolean => {
-    if (range === null || range.trim() === '' || version === null) return true;
-    const bounds = range.matchAll(/(>=|<=|>|<)\s*(\d+\.\d+\.\d+)/g);
-    for (const [, op, raw] of bounds) {
-        const target = parseSemver(raw);
-        if (!target) continue;
-        const diff = compareSemver(version, target);
-        const ok = op === '>=' ? diff >= 0
-            : op === '>' ? diff > 0
-                : op === '<=' ? diff <= 0
-                    : diff < 0;
-        if (!ok) return false;
-    }
-    return true;
-};
+export const satisfiesFoliaRange = (range: string | null, version: ModVersion | null): boolean =>
+    satisfiesFoliaRangePure(range, version);
 
 /**
  * 这条模组声明的 Folia 区间与本插件内嵌版本是否对得上：`true` 对得上、`false` 明确对不上、
@@ -576,12 +557,7 @@ export const satisfiesFoliaRange = (range: string | null, version: [number, numb
 export const isFoliaCompatible = (
     entry: Pick<ModCatalogEntry, 'foliaRange'>,
     embedded: string | null = embeddedFoliaVersion(),
-): boolean | null => {
-    if (entry.foliaRange === null || entry.foliaRange.trim() === '') return null;
-    const version = parseSemver(embedded);
-    if (version === null) return null;
-    return satisfiesFoliaRange(entry.foliaRange, version);
-};
+): boolean | null => isFoliaRangeCompatible(entry.foliaRange, embedded);
 
 /** 包大小的人类可读形式（市场卡片上就这一处格式化）。 */
 export const formatBytes = (bytes: number | null): string | null => {

@@ -12,6 +12,7 @@ import {
     TiltSettingsPanel,
 } from '@/components/visualizer/settingsPanels';
 import SonnetSettingsPanel from '@/components/visualizer/sonnet/SonnetSettingsPanel';
+import TuneSettingsPanel from '@/components/visualizer/tune/TuneSettingsPanel';
 import TemperaSettingsPanel from '@/components/visualizer/tempera/TemperaSettingsPanel';
 import LumiereSettingsPanel from '@/components/visualizer/lumiere/LumiereSettingsPanel';
 import HanabiSettingsPanel from '@/components/visualizer/hanabi/HanabiSettingsPanel';
@@ -21,6 +22,8 @@ import MetaphorSettingsPanel from '@/components/visualizer/metaphor/MetaphorSett
 import CadenzaSettingsPanel from '@/components/visualizer/cadenza/CadenzaSettingsPanel';
 import PendoloSettingsPanel from '@/components/visualizer/pendolo/PendoloSettingsPanel';
 import { MonetSettingsPanel } from '@/components/visualizer/monet/MonetSettingsPanel';
+import { Group } from '@/components/modal/settings/kit';
+import { percent, SliderRow, ToggleRow } from '@/components/visualizer/panelRows';
 import { BEAT_EFFECT_IDS, type BeatEffectDef } from '@/components/../services/beatFx/beatEffects';
 import type { StyleMode } from './settings';
 import { STYLE_MODE_SHELF_ORDER } from './settings';
@@ -43,7 +46,68 @@ const panel = (component: React.FC<any>) =>
         return React.createElement(component, props);
     };
 
+/* 0.8.6 米偌：上游 `miro/entry.tsx` 的 `renderSettingsPanel` 是内联组件，没有独立导出的面板文件，
+ * 所以在这里逐项照抄那一个 Group（字段与文案 key 与上游一致），否则设置页会显示「这个样式没有参数」。 */
+const MiroSettingsPanel: React.FC<any> = ({ tuning, onTuningChange, t, onSliderPointerDown, onSliderCommit }) => (
+    <Group def={{ id: 'vis-miro-paper', titleKey: 'ui.visualizerMiro' }}>
+        <ToggleRow
+            label={t('options.miroSnowNight')}
+            note={t('options.miroSnowNightHint')}
+            checked={tuning.snowNight}
+            onChange={(snowNight: boolean) => onTuningChange({ snowNight })}
+        />
+        <ToggleRow
+            label={t('options.miroSwapTranslation')}
+            note={t('options.miroSwapTranslationHint')}
+            checked={tuning.swapTranslation}
+            onChange={(swapTranslation: boolean) => onTuningChange({ swapTranslation })}
+        />
+        <ToggleRow
+            label={t('options.miroTransparent')}
+            note={t('options.miroTransparentHint')}
+            checked={tuning.transparent}
+            onChange={(transparent: boolean) => onTuningChange({ transparent })}
+        />
+        <ToggleRow
+            label={t('options.miroKeywordColors')}
+            checked={tuning.keywordColors}
+            onChange={(keywordColors: boolean) => onTuningChange({ keywordColors })}
+        />
+        <SliderRow
+            disabled={tuning.snowNight}
+            label={t('options.miroThemeColorMix')}
+            note={t('options.miroThemeColorMixHint')}
+            value={tuning.themeColorMix}
+            min={0}
+            max={1}
+            step={0.01}
+            format={percent}
+            onChange={(themeColorMix: number) => onTuningChange({ themeColorMix })}
+            onDragStart={onSliderPointerDown}
+            onDragEnd={onSliderCommit}
+        />
+    </Group>
+);
+
 export const STYLE_ENTRIES: StyleEntry[] = [
+    {
+        /* 0.8.6 调谐（tune，上游 `order: 5`）：PixiJS 字符画场景 + 漂浮像素歌词 + 跟随节拍的小角色。
+         * 排在货架最前；面板是 lazy 默认导出的 `TuneSettingsPanel`，beatEffects 逐字照抄 entry.tsx。 */
+        mode: 'tune',
+        order: 5,
+        labelKey: 'ui.visualizerTune',
+        labelFallback: '调谐',
+        thumb: stylePreviewUrl('tune'),
+        renderSettingsPanel: panel(TuneSettingsPanel),
+        beatEffects: [
+            {
+                id: BEAT_EFFECT_IDS.tuneActorBeat,
+                nameKey: 'options.beatEffect_tuneActorBeat',
+                descKey: 'options.beatEffect_tuneActorBeatDesc',
+                source: 'beats',
+            },
+        ],
+    },
     {
         mode: 'sonnet',
         order: 10,
@@ -170,6 +234,17 @@ export const STYLE_ENTRIES: StyleEntry[] = [
                     { key: 'bump', nameKey: 'options.beatEffectPart_nebbiaBump' },
                 ],
             },
+            // 0.8.6 风雪行车: snow-night counterpart of 疏雨轻车, off htdemucs stems (snow + bump).
+            {
+                id: BEAT_EFFECT_IDS.nebbiaSnowRide,
+                nameKey: 'options.beatEffect_nebbiaSnowRide',
+                descKey: 'options.beatEffect_nebbiaSnowRideDesc',
+                source: 'stems',
+                parts: [
+                    { key: 'snow', nameKey: 'options.beatEffectPart_nebbiaSnow' },
+                    { key: 'bump', nameKey: 'options.beatEffectPart_nebbiaBump' },
+                ],
+            },
             // 0.7.26 舞潮踏拍: the aquarium's own beat reaction, off Beat This!' beats (`source: 'beats'`).
             // One effect, four parts — the jellyfish pulse, the seaweed sway, the row of big bubbles,
             // the spotlight's pool — each with its own strength slider, so the `parts` keys are part of
@@ -187,6 +262,16 @@ export const STYLE_ENTRIES: StyleEntry[] = [
                 ],
             },
         ],
+    },
+    {
+        /* 0.8.6 米偌（miro，上游 `order: 29.25`）：纸面上的手写歌词与流动波纹。上游 entry.tsx 的
+         * `renderSettingsPanel` 是内联组件，这里照抄成 MiroSettingsPanel。无 beatEffects。 */
+        mode: 'miro',
+        order: 29.25,
+        labelKey: 'ui.visualizerMiro',
+        labelFallback: '米偌',
+        thumb: stylePreviewUrl('miro'),
+        renderSettingsPanel: panel(MiroSettingsPanel),
     },
     {
         /* 0.7.29 隐喻（metaphor，上游 `order: 29.5`）：墨色融球 + 半调网点 + 物理线稿，按唱到的字

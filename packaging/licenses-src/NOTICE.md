@@ -12,7 +12,7 @@ It is not affiliated with, endorsed by, or supported by the authors of Salt Play
 ## Folia (bundled web assets)
 
 - The `web/` directory contains the **unmodified production web build** of Folia
-  (`folia-major` 0.7.26, a React/TypeScript/Vite application) as shipped inside the installed
+  (`folia-major` 0.8.6, a React/TypeScript/Vite application) as shipped inside the installed
   Folia desktop application. It is redistributed here so the plugin can render Folia's own
   visualizers (`/obs` browser-source surface) inside a WebView2 window.
 - Folia is licensed **AGPL-3.0** (see its own `LICENSE`, reproduced at `licenses/AGPL-3.0.txt`).
@@ -21,8 +21,8 @@ It is not affiliated with, endorsed by, or supported by the authors of Salt Play
   worker registration tag and manifest link were removed, because the service worker is not
   shipped in this plugin). Everything else is byte-identical to the upstream build output.
 - The corresponding source of the bundled web assets is the upstream Folia source at
-  https://github.com/chthollyphile/folia-major, tag `v0.7.26`
-  (commit `cc6226e464050a456a2913e062374f23d3844cc5`), plus this repository's build/staging
+  https://github.com/chthollyphile/folia-major, tag `v0.8.6`
+  (commit `770fe5c925249bd1ae43b91cf067cfd819c777ed`), plus this repository's build/staging
   scripts (`packaging/tools/stage-web.mjs`) documenting exactly how the subset was produced from
   that build output.
 - The visualizer settings UI shipped in `web/settings/` is built from this repository's source
@@ -46,9 +46,12 @@ It is not affiliated with, endorsed by, or supported by the authors of Salt Play
 
 ## Fonts
 
-- No font files are bundled. The bundled Folia build uses the user's system fonts and, for
-  optional licensed Folia fonts, the user's own installed fonts. The plugin never redistributes
-  commercial fonts.
+- No commercial font files are bundled. The bundled Folia build uses the user's system fonts for
+  the other styles and never redistributes commercial fonts.
+- The bundled Folia 0.8.6 build does contain the **调谐 (tune)** style's bitmap pixel-font subset
+  (`web/assets/fusion-pixel-10px-*.fpx`), derived from Fusion Pixel Font (which merges Ark Pixel,
+  Galmuri and BoutiqueBitmap9x9). These fonts are licensed under the **SIL Open Font License
+  1.1**; the four license texts ship alongside the build in `web/licenses/tune/`.
 
 ## Privacy / network
 

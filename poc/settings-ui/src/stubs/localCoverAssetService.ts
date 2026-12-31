@@ -13,3 +13,11 @@ export const deleteUnreferencedLocalCoverAssets = async (): Promise<void> => und
 export const getLocalCoverAssetUrl = async (): Promise<null> => null;
 
 export const clearLocalCoverAssets = async (): Promise<void> => undefined;
+
+/* 0.8.6: names reached transitively from local-library panels; the injected page has no local
+ * library or cover staging, so songs pass through untouched and staging is rejected. */
+export const prepareLocalSongsCoverAssets = async <T>(songs: T): Promise<T> => songs;
+
+export const stageLocalCoverAsset = (): boolean => false;
+
+export const prepareLocalCoverBlob = async (): Promise<null> => null;

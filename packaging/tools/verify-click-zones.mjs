@@ -862,8 +862,13 @@ async function waitForHanger(evaluate, { attempts = 40, intervalMs = 400 } = {})
             '[data-spw-chrome]','[data-spw-settings-overlay]','[data-spw-font-picker]',
             '.spw-chrome-btn','.spw-playback','.spw-player-bg','.spw-queue-panel'
         ].join(',');
-        const el = Array.from(document.querySelectorAll('div'))
-            .find(e => (e.className || '').toString().split(/\\s+/).includes('cursor-pointer'));
+        /* v0.8.6 起莫奈的肖像挂绳从裸 \`div.cursor-pointer\` 改成了语义化的
+         * \`motion.button type="button" aria-pressed aria-label\`（类名仍带 h-14 w-3 cursor-pointer）。
+         * 先找这个 button；老结构留作回落，免得旧包被静默当成「找不到所以通过」。 */
+        const el = Array.from(document.querySelectorAll('button.cursor-pointer[aria-pressed]'))
+            .find(e => (e.getAttribute('aria-label') || '').length > 0)
+            || Array.from(document.querySelectorAll('div'))
+                .find(e => (e.className || '').toString().split(/\\s+/).includes('cursor-pointer'));
         const diag = {
             innerWidth: window.innerWidth,
             innerHeight: window.innerHeight,
@@ -886,6 +891,9 @@ async function waitForHanger(evaluate, { attempts = 40, intervalMs = 400 } = {})
             visible,
             display: style.display,
             cursor: style.cursor,
+            tag: el.tagName,
+            ariaPressed: el.getAttribute('aria-pressed'),
+            ariaLabel: el.getAttribute('aria-label'),
             width: Math.round(r.width),
             height: Math.round(r.height),
             matchesSelector: !!el.closest(OWNED_CLICK_SELECTOR),
@@ -912,14 +920,20 @@ async function monetFlow(ui) {
      * so the layer has to read the cursor affordance; this block proves both halves: the selector
      * really does miss it, and its press really does not reach the zones. */
     const hanger = await waitForHanger(evaluate);
-    record('M1 monet: the role-less portrait hanger is actually rendered (not merely in the DOM)',
+    record('M1 monet: the portrait hanger is actually rendered (not merely in the DOM)',
         hanger.visible === true, hanger);
-    record('M2 monet: the explicit control selector does NOT match it (so the cursor rule is load-bearing)',
-        hanger.visible === true && hanger.matchesSelector === false && hanger.cursor === 'pointer', hanger);
+    /* 上游 0.8.6 给挂绳补了 button / aria-label / aria-pressed，它现在是显式控件选择器能命中的
+     * 语义化按钮（不再是 proof that 只能靠 cursor 兜底）。保留这条断言是为了钉住这次上游变化：
+     * 挂绳仍须可见、cursor:pointer，且确实被 OWNED_CLICK_SELECTOR 命中。 */
+    record('M2 monet: the hanger is a semantic button (aria-pressed) matched by the explicit control selector',
+        hanger.visible === true && hanger.tag === 'BUTTON' && hanger.matchesSelector === true
+            && hanger.ariaPressed !== null && Boolean(hanger.ariaLabel) && hanger.cursor === 'pointer', hanger);
 
     const hangerPress = await act(async () => evaluate(`
-        const el = Array.from(document.querySelectorAll('div'))
-            .find(e => (e.className || '').toString().split(/\\s+/).includes('cursor-pointer'));
+        const el = Array.from(document.querySelectorAll('button.cursor-pointer[aria-pressed]'))
+            .find(e => (e.getAttribute('aria-label') || '').length > 0)
+            || Array.from(document.querySelectorAll('div'))
+                .find(e => (e.className || '').toString().split(/\\s+/).includes('cursor-pointer'));
         if (!el) return JSON.stringify({ pressed: false });
         const r = el.getBoundingClientRect();
         const x = Math.round(r.left + r.width / 2);

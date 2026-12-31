@@ -3,7 +3,7 @@
 插件的播放画面由 **Folia 自己的 `VisualizerRenderer`** 画，宿主只喂输入。本文是那套输入与生命周期的权威
 说明：任何要改渲染数据、字幕、音频或样式切换的人，先读这里。
 
-- 上游源码：`work/folia/folia-major-main`（Folia **0.7.26**）；下文路径均相对它。
+- 上游源码：`work/folia/folia-major-main`（Folia **0.8.6**）；下文路径均相对它。
 - 插件侧落点：`poc/webview/host/Shim.js`（把宿主消息变成页面事件）、
   `poc/settings-ui/src/publisher/config.ts`（`config` 构建）、`poc/settings-ui/src/bridge.ts`（页面桥）。
 - 样式与背景清单：[`style-map.md`](style-map.md)；tuning 默认值：[`tunings.md`](tunings.md)。

@@ -44,9 +44,11 @@ report.totalMB = +(report.totalBytes / 1048576).toFixed(2);
 // user-facing size: the 25 MB it used to carry was compared against a number that had been
 // meaningful before settings-island dedupe, so a healthy package reported OVER (see P4-10).
 // The budget that protects users is enforced on the shipped `.spmod` in assemble-release.py.
-// Kept at 32 MB = current 26.19 MB + ~22% headroom: enough to catch a P4-8-style regression
+// Was 32 MB (26.19 MB + ~22% headroom) through v0.6.3. Folia 0.8.6 brings the staging tree to
+// ~38 MB uncompressed (new tune/miro style engines, larger upstream chunks, license texts).
+// Raised to 40 MB for that upstream growth; still enough to catch a P4-8-style regression
 // (+54% / +7 MB) on the first run, without flagging normal growth.
-report.budgetMB = 32;
+report.budgetMB = 40;
 report.budgetScope = 'staging (uncompressed); the shipped .spmod budget lives in assemble-release.py';
 report.withinBudget = report.totalMB <= report.budgetMB;
 writeFileSync(join(PKG, 'size-report.json'), JSON.stringify(report, null, 2));

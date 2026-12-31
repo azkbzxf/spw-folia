@@ -730,6 +730,12 @@ const App: React.FC<AppProps> = ({ injected }) => {
                     onVisualizerOpacityChange={opacity => state.setAppearance({ visualizerOpacity: opacity })}
                     backgroundConfig={backgroundConfig as never}
                     backgroundActions={backgroundActions as never}
+                    /* 0.8.6: 这三项 prop 在源码类型里仍是必填，但构建期手术会把预览文本控件连同
+                     * props / 调用一起摘掉（真实预览只画正在播放的歌）。给占位值只为让 tsc 通过；
+                     * 注入后的组件不接收它们，也不会渲染任何预览占位选择。 */
+                    previewPlaceholderId="default"
+                    previewPlaceholderOptions={[]}
+                    onPreviewPlaceholderChange={() => undefined}
                     fontStyleValue={state.appearance.fontStyle as FontChoice}
                     fontStyleOptions={fontStyleOptions}
                     subtitleFontStyleOptions={fontStyleOptions}

@@ -1,12 +1,34 @@
 # 上游 Folia 同步
 
 本仓库内嵌的是上游 [`chthollyphile/folia-major`](https://github.com/chthollyphile/folia-major)
-的生产 OBS 产物，当前对齐 **0.8.2 + 1 个跟进补丁**（见 `work/folia/folia-major-main/package.json`，
-tag `v0.8.2`，基线 commit `2ac1f62`，**再叠一个上游 main 上的歌词修复 `6b198e7`**），
-**18 种歌词样式**。插件版本 **v0.6.1**，支持 SPW **≥ 1.19.0**。
+的生产 OBS 产物，当前对齐 **0.8.6 + 跳过 2 个无关 main 提交**（见 `work/folia/folia-major-main/package.json`，
+tag `v0.8.6`，commit `770fe5c9`；`v0.8.6` 之后的 main 只有 `dee99ca` 贡献者头像、
+`345a61e` 测试分拣性能两个与 OBS 嵌入无关的提交，不跟进），
+**20 种歌词样式**。插件版本 **v0.7.0**，支持 SPW **≥ 1.19.0**。
 
 上一棵树（0.7.25）留在 `work/folia/folia-major-0725` 作对照，只读。要回答「这次上游到底改了什么」，
 直接 `diff -rq` 两棵树，别凭印象。
+
+> **2026-12-31 的跟进核对：v0.8.2 → v0.8.6（650 个提交）**
+>
+> `git diff --stat v0.8.2 v0.8.6` 是 1496 个文件、+109k/−34k 行；绝大多数是桌面主程序、音源、
+> 本地曲库、同步、Spotify Connect、自动化混音与测试。与 OBS 内嵌产物 / 设置岛直接相关的落点：
+>
+> | 变更 | 处理 |
+> |---|---|
+> | **新增两种歌词样式**：`tune`（调谐，`order: 5`，排最前）与 `miro`（米偌，`order: 29.25`，在雾笺与隐喻之间）→ **20 种** | 已同步。`check-style-sync --write` 自动补纯 id 清单；手工补 `styles.tsx`（调谐面板、米偌内联面板照抄为 `MiroSettingsPanel`、无 beatEffects）、`settings.ts`（`tuneTuning` / `miroTuning` 默认值与货架顺序）、`transparencyCompat.ts`（调谐 `unsupported`；米偌 `tuned`，透明时发布 `{transparent:true,snowNight:false}` 关掉纸面） |
+> | 雾笺 `beatEffects` 新增 `nebbia.snowRide`（风雪行车，stems，两段） | `styles.tsx` 补齐声明，check-style-sync 三元组通过 |
+> | 设置页 tab 列表从 `VisPlaygroundSettingsPanel.tsx` 挪到 `window/visPlaygroundSections.ts` | `SETTINGS_SURGERY` 的「去掉全局 tab」手术迁到新文件；其余手术标记仍命中（`previewPlaceholder*` 三项仍会被裁掉，`App.tsx` 补占位 props 只为 tsc） |
+> | 智能动感模式由 `{enabled:boolean}` 改为三态 `{mode:'off'|'cached'|'on', effects}` | `settings.ts` 复用上游 `resolveSmartBeatSettings` / `SmartBeatPatch` 做合并与旧设置树迁移；默认保留本页此前的「参考窗口开启」= `mode:'on'` |
+> | 设置岛传递依赖新增 `services/db`、`localCoverAssetService` 的若干导出 | `stubs/db.ts`、`stubs/localCoverAssetService.ts` 补无操作桩；`stubs/backgrounds.tsx` 给 `MonetBackgroundImage` 补 `id` |
+> | 上游依赖 `music-metadata@13.3.0`、`jsdom@24`、`vite@8.3.7`、`fflate@0.8.4` | 在 `work/folia/folia-major-main` 重新 `npm install` 后再 `NODE_OPTIONS="--use-system-ca"` 构建；`package-lock.json` 未被改写 |
+> | i18next 升级到 26：`initImmediate` 改名 `initAsync` | `poc/settings-ui/src/i18n.ts` 改用 `initAsync: false` |
+> | 调谐样式新增位图像素字体子集 `assets/fusion-pixel-10px-*.fpx` 与 `licenses/tune/*-OFL.txt` | 原样随 dist 分发；`THIRD_PARTY_NOTICES.md`、`packaging/licenses-src/{NOTICE,THIRD-PARTY,SOURCE-OFFER}.md` 已补 OFL-1.1 声明并更新到 0.8.6 |
+> | 新样式上游面板 / 文案 | 货架实测 20 格、顺序与上游一致；调谐与米偌面板、雾笺新选项在真实宿主里点开无白屏；`--mode tune` / `--mode miro` 真实渲染有 canvas、无 JS 报错 |
+> | 莫奈肖像挂绳改为语义化 `motion.button`（`aria-label` / `aria-pressed`） | `verify-click-zones.mjs` 的 M1/M2 探针与夹具同步到新结构；「按下挂绳不触发画面点击」的 M3 现在真的按在 button 上并通过 |
+>
+> **设置岛 tsc 基线**：`npx tsc --noEmit` 本机 243 条（原 236；增量全部来自上游源码树新增文件/类型噪声，
+> 本仓库自己的 `src/**` 除既有 `vite.config.ts` 5 条外零 error）。
 
 > **2026-12-06 的跟进核对（v0.8.2 之后没有新 tag，但 main 上有 5 个提交）**
 >
@@ -591,10 +613,10 @@ SPW 1.20 上「更多」弹层里没有 Folia 的那次故障，根因不是某�
 
 | 位置 | 期望 |
 | --- | --- |
-| `work/folia/folia-major-main/package.json` 的 `version` | 目标上游版本（当前 `0.8.2`） |
-| `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlugin.kt` 的 `PLUGIN_VERSION` | 插件版本（当前 `0.6.0`） |
+| `work/folia/folia-major-main/package.json` 的 `version` | 目标上游版本（当前 `0.8.6`） |
+| `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlugin.kt` 的 `PLUGIN_VERSION` | 插件版本（当前 `0.7.0`） |
 | `spw-folia/build.gradle.kts` 的 `version` 与 `PluginVersion` | 同上，三处必须一致（`verify-all.mjs` 会查） |
-| `poc/settings-ui/src/model/settings.ts` 的 `STYLE_MODE_SHELF_ORDER` | 18 项，顺序 = 上游 `order` 升序 |
+| `poc/settings-ui/src/model/settings.ts` 的 `STYLE_MODE_SHELF_ORDER` | 20 项，顺序 = 上游 `order` 升序 |
 | `packaging/licenses-src/NOTICE.md` / `SOURCE-OFFER.md` / `THIRD-PARTY.md` 的上游 tag、commit、样式数 | 见 [`docs/licensing.md`](licensing.md) §4；改真源再 `bash packaging/build-package.sh` 同步 `packaging/licenses/` |
 | 仓库根 `THIRD_PARTY_NOTICES.md` 的版本列 | 同上 |
 | `docs/architecture.md` 开头的版本句、`docs/folia-spec/README.md` 的「事实基线」行 | 同上 |

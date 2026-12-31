@@ -18,6 +18,7 @@ import {
 } from '~/model/settings';
 import { suppressesClosingPoster, transparentStyleTuning } from '~/model/transparencyCompat';
 import { normalizeRandomModes } from '~/model/settings';
+import { attachInterludes } from './interludes';
 import { parseFontFamilyStack } from './themeFonts';
 import { DEFAULT_THEME } from './deriveTheme';
 
@@ -157,7 +158,12 @@ export const buildLine = (line: PublisherLyricLine): Line => {
 export const buildLyricData = (track: PublisherTrack | null): LyricData | null => {
     if (!track || !track.lyrics || track.lyrics.length === 0) return null;
     return {
-        lines: track.lyrics.map(buildLine),
+        /* 预备倒计时点（上游 `finalizeParsedLyricLines` → `attachInterludes` 的同一语义）：SPW 协议行
+         * 只描述真实歌词行，长前奏 / 相邻行 >3s 的空隙里上游会插入 `......` 占位行（6 个逐字计时的 `.`），
+         * 依赖它的样式（`classic` / `cadenza` / `cappella` / `diorama` 等）才能画出倒计时点。这里只往发布给播放器页的
+         * `LyricData.lines` 里插，不写回 `track.lyrics`，所以重复发布不会叠加，真实行的
+         * words / translation / romanization / id 保持 `buildLine` 的原样输出。 */
+        lines: attachInterludes(track.lyrics.map(buildLine)),
         ...(track.title ? { title: track.title } : {}),
         ...(track.artist ? { artist: track.artist } : {}),
         isWordByWord: true,

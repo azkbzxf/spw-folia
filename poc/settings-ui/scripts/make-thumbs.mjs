@@ -55,8 +55,9 @@ const DEMO_CONFIG = path.join(WEBVIEW_ROOT, 'host', 'DefaultConfig.json');
  *  0.7.25 added machi (町景, order 27) and nebbia (雾笺, order 29): both sit between hanabi (26)
  *  and classic (30) in the shelf, so they are listed in that same position here. */
 const MODES = [
-    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'metaphor', 'classic', 'cadenza',
-    'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
+    'tune', 'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'miro', 'metaphor',
+    'classic', 'cadenza', 'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella',
+    'diorama', 'still',
 ];
 
 /** Target: the Folia settings shelf tile is 16:10; the sample frame is 1440x900 (q82). */

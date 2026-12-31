@@ -86,6 +86,14 @@ import {
     type ModCatalogEntry,
     type ModSortOrder,
 } from './modCatalog';
+import {
+    isUpdateApplied,
+    planAutoModUpdates,
+    resolveModUpdate,
+    shouldKeepProgress,
+    updateTargetKey,
+    type ModUpdateCandidate,
+} from './modUpdates';
 import { useModCatalog, type CatalogState } from './useModCatalog';
 
 /** 模态层级：在 StudioWindow（z-140）与设置浮层容器（2147483000）之上，但仍在岛内部。 */
@@ -96,6 +104,50 @@ const WIDE_MIN_PX = 600;
 
 /** 详情页的标签页。上游还有「设置」「运行状态」，本插件没有对应物（见文件头）。 */
 type DetailTab = 'readme' | 'permissions' | 'version';
+
+/** 一次模组动作的类别。两种都走既有的 `modAction({action:'install'})`（下载 → 校验 → 原子替换）。 */
+type ModFlow = 'install' | 'update';
+
+/** 一次在途动作（只活在当前页面会话的 ref 表里，不落盘）。 */
+interface ActiveModAction {
+    actionId: string;
+    modId: string;
+    flow: ModFlow;
+    /** 通知里用的展示名。 */
+    name: string;
+    /** 目标版本（catalog 的版本）；更新收尾时用它判断已装清单有没有追上。 */
+    targetVersion: string;
+    /** 更新的会话去重键（`id@version#sha`）；全新安装为 null。 */
+    targetKey: string | null;
+    /** 是否由自动更新发起（只影响提示文案）。 */
+    automatic: boolean;
+    /** 已收到插件的 `done`，正在等重推的已装清单确认结果。 */
+    settling: boolean;
+    /** 整个动作的兜底计时器（每次进度续期；到点仍没结束按失败收尾）。 */
+    deadline: number | null;
+    /** 收到 `done` 后等清单刷新的短计时器。 */
+    settleTimer: number | null;
+    /** 最后一次有动静（派发 / 进度 / done）的时刻。插件安装 worker 是串行的，用来分辨「在排队」与「卡死」。 */
+    lastActivity: number;
+}
+
+/** 更新失败的会话标记：只对「同一目标」的候选显示；版本追上或 catalog 换目标后自然失效。 */
+interface UpdateFailure {
+    targetKey: string;
+    version: string;
+}
+
+/** 整个动作（含慢速下载）的兜底：只要还有进度就不断续期。 */
+const ACTION_TIMEOUT_MS = 90_000;
+
+/**
+ * 收到 `done` 之后等插件重推已装清单的窗口。
+ *
+ * `done` 在成功与失败时都会发（`FoliaPlugin.reportInstall`），而且**先于** `pushMods` 到达；
+ * 所以 `done` 不能直接当成功或失败，要等清单这一拍。真实耗时是消息往返的几十毫秒，6 秒是给
+ * 慢机器/大目录扫描留的余量；超时还没有新版本就是失败（显示重试，不自动循环）。
+ */
+const SETTLE_TIMEOUT_MS = 6_000;
 
 export interface ModMarketPanelProps {
     open: boolean;
@@ -191,8 +243,13 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [narrowDetail, setNarrowDetail] = useState(false);
     const [progress, setProgress] = useState<Record<string, ModProgressMessage>>({});
-    const [pending, setPending] = useState<string | null>(null);
+    /* 正在进行的动作，按 modId 记类别：`install` = 全新安装，`update` = 已装模组的更新。
+     * 两者共用同一条 modAction 通道，但收尾条件不同（见 resolveAction / 已装清单 effect）。 */
+    const [pending, setPending] = useState<Record<string, ModFlow>>({});
     const [notice, setNotice] = useState<string | null>(null);
+    /* 更新失败的会话标记：modId → 失败的「目标」（去重键 + 版本）。只对仍存在且目标相同的
+     * 「可更新」候选显示；catalog 换成新目标或已装版本追上后自然失效。 */
+    const [updateFailures, setUpdateFailures] = useState<Record<string, UpdateFailure>>({});
     const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
     const [wide, setWide] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= WIDE_MIN_PX));
     /* 排序：默认「推荐」= catalog 原序（官网的推荐顺序就是维护者排好的那份，见 modCatalog.sortCatalog）。
@@ -205,22 +262,43 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
     /** 批量操作的进度（`done`/`total`），非 null 时禁止再点批量按钮。 */
     const [batch, setBatch] = useState<{ kind: 'install' | 'uninstall'; done: number; total: number } | null>(null);
 
-    const pendingActionId = useRef<string | null>(null);
+    /* 在途动作表（key = actionId）。同一时刻可能有多个：自动更新若干个 + 用户手动安装/批量安装。
+     * 进度事件靠 actionId 认领 —— 旧的单一 `pendingActionId` 只能容纳一个，第二条动作的进度会被丢掉。 */
+    const activeActions = useRef<Map<string, ActiveModAction>>(new Map());
+    /* 页面会话级去重（只在内存里）：已经发起过的更新目标（`id@version#sha`）。 */
+    const attemptedUpdates = useRef<Set<string>>(new Set());
     const noticeTimer = useRef<number | null>(null);
+    /* `t` 的 ref 镜像：bridge 回调/计时器里读最新语言，而不必把回调放进依赖里反复重订阅。 */
+    const translateRef = useRef(t);
+    translateRef.current = t;
+    /* `installedById` 的 ref 镜像：计时器与进度回调要读**最新**的已装清单，而闭包里的是旧的。 */
+    const installedByIdRef = useRef<Map<string, InjectedMod>>(new Map());
+
+    const installedById = useMemo(() => {
+        const map = new Map<string, InjectedMod>();
+        for (const mod of mods) map.set(mod.id, mod);
+        return map;
+    }, [mods]);
+    installedByIdRef.current = installedById;
 
     /* 内嵌的 Folia 版本：市场小窗不跑模组激活器，拿不到全局，只能自己取一次 `/mod-host.json`。
-     * 取到后要触发重画，否则兼容判断会一直停在「不知道」。 */
+     * 取到后要触发重画，否则兼容判断会一直停在「不知道」。
+     * `embeddedResolved` 把「还不知道」与「确认读不到」分开：自动更新必须等前者结束，不能拿一个
+     * 尚未回来的版本号去猜兼容性（首帧磁盘缓存比 `/mod-host.json` 先到是常态）。 */
     const [embeddedFolia, setEmbeddedFolia] = useState<string | null>(() => embeddedFoliaVersion());
+    const [embeddedResolved, setEmbeddedResolved] = useState<boolean>(() => embeddedFoliaVersion() !== null);
     useEffect(() => {
-        if (embeddedFolia !== null) return undefined;
+        if (embeddedResolved) return undefined;
         let alive = true;
         void loadEmbeddedFoliaVersion().then(version => {
-            if (alive && version !== null) setEmbeddedFolia(version);
+            if (!alive) return;
+            if (version !== null) setEmbeddedFolia(version);
+            setEmbeddedResolved(true);
         });
         return () => {
             alive = false;
         };
-    }, [embeddedFolia]);
+    }, [embeddedResolved]);
 
     useEffect(() => {
         if (typeof window === 'undefined') return undefined;
@@ -229,63 +307,162 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
         return () => window.removeEventListener('resize', onResize);
     }, []);
 
+    const showNotice = useCallback((text: string) => {
+        setNotice(text);
+        if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+        noticeTimer.current = window.setTimeout(() => setNotice(null), 4000);
+    }, []);
+
+    /** 停掉一个动作的两个计时器（兜底超时 + `done` 后的清单确认窗口）。 */
+    const clearActionTimers = useCallback((action: ActiveModAction) => {
+        if (action.deadline !== null) {
+            window.clearTimeout(action.deadline);
+            action.deadline = null;
+        }
+        if (action.settleTimer !== null) {
+            window.clearTimeout(action.settleTimer);
+            action.settleTimer = null;
+        }
+    }, []);
+
+    /**
+     * 收尾一个在途动作（幂等：只认仍登记在 `activeActions` 里的那一个）。
+     *
+     * 进度条与忙碌态的清理只走这里。**不能按「modId 在已装清单里」一刀切**：更新时模组本来就已
+     * 安装，那样进度条会在第一条进度到达前就被抹掉（旧 effect 的 bug）。更新的成功判据是已装
+     * 版本追上目标版本；失败/超时则留下会话级失败标记并提示，由用户决定何时重试。
+     */
+    const resolveAction = useCallback((action: ActiveModAction, outcome: 'success' | 'failed') => {
+        if (activeActions.current.get(action.actionId) !== action) return;
+        clearActionTimers(action);
+        activeActions.current.delete(action.actionId);
+        setPending(current => {
+            if (!(action.modId in current)) return current;
+            const next = { ...current };
+            delete next[action.modId];
+            return next;
+        });
+        setProgress(current => {
+            if (!(action.modId in current)) return current;
+            const next = { ...current };
+            delete next[action.modId];
+            return next;
+        });
+        if (action.flow === 'update') {
+            if (outcome === 'failed') {
+                if (action.targetKey !== null) {
+                    const targetKey = action.targetKey;
+                    setUpdateFailures(current => ({
+                        ...current,
+                        [action.modId]: { targetKey, version: action.targetVersion },
+                    }));
+                }
+                showNotice(translateRef.current(
+                    action.automatic ? 'options.modMarketAutoUpdateFailed' : 'options.modMarketUpdateFailedNotice',
+                    { name: action.name },
+                ));
+            } else {
+                setUpdateFailures(current => {
+                    if (!(action.modId in current)) return current;
+                    const next = { ...current };
+                    delete next[action.modId];
+                    return next;
+                });
+                showNotice(translateRef.current(
+                    action.automatic ? 'options.modMarketAutoUpdated' : 'options.modMarketUpdateDone',
+                    { name: action.name, version: action.targetVersion },
+                ));
+            }
+        } else if (outcome === 'failed') {
+            showNotice(translateRef.current('options.modMarketInstallFailed', { name: action.name }));
+        }
+    }, [clearActionTimers, showNotice]);
+
+    /**
+     * 给动作续上兜底超时：每次进度都往后推，下载再慢只要还在报进度就不会被误判。
+     *
+     * 插件侧的 `modActions` 是**串行** worker：自动更新一次派发多个时，后面的动作会排在前面那个后面，
+     * 排队期间收不到任何进度。到点时若还有别的动作比本动作「更晚有动静」，说明 worker 大概率正在处理
+     * 它 —— 再等一个窗口而不是把排队误判成失败。每个动作的 `lastActivity` 只会被自己的进度刷新，
+     * 所以一批都卡死时最晚有动静的那个先到点失败并退出，其余动作随后逐个到点，不会无限互等。
+     */
+    const armDeadline = useCallback((action: ActiveModAction, ms: number) => {
+        if (action.deadline !== null) window.clearTimeout(action.deadline);
+        const tick = (): void => {
+            action.deadline = null;
+            let queueBehind: ActiveModAction | null = null;
+            for (const other of activeActions.current.values()) {
+                if (other !== action && other.lastActivity > action.lastActivity) {
+                    queueBehind = other;
+                    break;
+                }
+            }
+            if (queueBehind !== null) {
+                action.deadline = window.setTimeout(tick, ms);
+                return;
+            }
+            const installed = installedByIdRef.current.get(action.modId);
+            const satisfied = action.flow === 'install'
+                ? installed !== undefined
+                : isUpdateApplied(installed?.version, action.targetVersion);
+            resolveAction(action, satisfied ? 'success' : 'failed');
+        };
+        action.deadline = window.setTimeout(tick, ms);
+    }, [resolveAction]);
+
+    /* 上一次 effect 看到的 `open`：把「开面板重置」限定在 false→true 的跳变上。StrictMode 会重放
+     * effect（cleanup 后紧接着再跑一次 setup）；没有这道闸，第二次 setup 会把刚发起的自动更新在途表
+     * 清掉，留下一个永远等不到收尾的 pending。 */
+    const wasOpen = useRef(false);
     useEffect(() => {
-        if (!open) return;
+        if (!open) {
+            wasOpen.current = false;
+            return;
+        }
+        if (wasOpen.current) return;
+        wasOpen.current = true;
         setQuery('');
         setSelectedId(null);
         setNarrowDetail(false);
         setProgress({});
         setNotice(null);
-        setPending(null);
+        setPending({});
         setSelecting(false);
         setSelectedIds(new Set());
         setBatch(null);
-        pendingActionId.current = null;
+        /* 面板关着时进度监听是停的：上一轮在途动作收不到进度/清单确认，这里丢掉跟踪并清掉计时器。
+         * `attemptedUpdates` 与 `updateFailures` 不清 —— 会话级去重和失败标记跨面板开关保留。 */
+        for (const action of activeActions.current.values()) clearActionTimers(action);
+        activeActions.current.clear();
         if (noticeTimer.current !== null) {
             window.clearTimeout(noticeTimer.current);
             noticeTimer.current = null;
         }
-    }, [open]);
+    }, [open, clearActionTimers]);
 
+    /* 「完成」的判据（都由插件重推已装清单驱动，`done` 只用来进入确认窗口）：
+     *   - 全新安装：清单里出现了这个 id；
+     *   - 更新：已装版本追上了目标版本（`isUpdateApplied`，见 modUpdates.ts）。
+     * 更新不能沿用「在清单里就清进度」：更新的模组本来就一直在清单里。 */
     useEffect(() => {
-        if (!open) return undefined;
-        const off = bridgeOn<ModProgressMessage>('modProgress', payload => {
-            if (!payload || typeof payload !== 'object') return;
-            const expected = pendingActionId.current;
-            if (expected !== null && payload.actionId && payload.actionId !== expected) return;
-            const modId = payload.modId;
-            if (!modId) return;
-            if (payload.phase === 'done') {
-                setProgress(current => {
-                    if (!(modId in current)) return current;
-                    const next = { ...current };
-                    delete next[modId];
-                    return next;
-                });
-                return;
+        for (const action of [...activeActions.current.values()]) {
+            const installed = installedById.get(action.modId);
+            if (action.flow === 'install') {
+                if (installed) resolveAction(action, 'success');
+            } else if (installed && isUpdateApplied(installed.version, action.targetVersion)) {
+                resolveAction(action, 'success');
             }
-            setProgress(current => ({ ...current, [modId]: payload }));
-        });
-        return off;
-    }, [open]);
-
-    useEffect(() => () => {
-        if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
-    }, []);
-
-    const installedById = useMemo(() => {
-        const map = new Map<string, InjectedMod>();
-        for (const mod of mods) map.set(mod.id, mod);
-        return map;
-    }, [mods]);
-
-    /* 安装成功的信号是**清单里出现了这个 id**（插件重推设置树），不是 `done`：`done` 失败时也发。 */
-    useEffect(() => {
+        }
+        /* 清理残留进度：只清「已安装但不在更新中」的条目；正在更新的模组保留进度直到 resolveAction。 */
+        const updating = new Set<string>();
+        for (const action of activeActions.current.values()) {
+            if (action.flow === 'update') updating.add(action.modId);
+        }
         setProgress(current => {
             let changed = false;
             const next: Record<string, ModProgressMessage> = {};
             for (const [modId, value] of Object.entries(current)) {
-                if (installedById.has(modId)) {
+                if (!shouldKeepProgress(modId, installedById, updating)) {
                     changed = true;
                     continue;
                 }
@@ -293,13 +470,89 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
             }
             return changed ? next : current;
         });
-        /* `pending` 也必须在这里收掉，而且比 `progress` 更要紧：它表示「我点过安装、还在等」，
-         * 装上之后这个状态就不成立了。曾经只在 90 s 超时里清它，于是**装完的模组仍挂着进度条**，
-         * 用户看到「已安装」旁边还有一条下载动画。清单里出现该 id 就是收尾信号。 */
-        setPending(current => (current !== null && installedById.has(current) ? null : current));
-    }, [installedById]);
+        /* 已装版本已经追上（或被别处卸掉）的失败标记不再有意义。 */
+        setUpdateFailures(current => {
+            let changed = false;
+            const next: Record<string, UpdateFailure> = {};
+            for (const [modId, failure] of Object.entries(current)) {
+                const installed = installedById.get(modId);
+                if (!installed || isUpdateApplied(installed.version, failure.version)) {
+                    changed = true;
+                    continue;
+                }
+                next[modId] = failure;
+            }
+            return changed ? next : current;
+        });
+    }, [installedById, resolveAction]);
 
-    const entries = catalogState.catalog?.entries ?? [];
+    useEffect(() => {
+        if (!open) return undefined;
+        const off = bridgeOn<ModProgressMessage>('modProgress', payload => {
+            if (!payload || typeof payload !== 'object') return;
+            const modId = payload.modId;
+            if (!modId) return;
+            let action: ActiveModAction | null = null;
+            if (payload.actionId) {
+                action = activeActions.current.get(payload.actionId) ?? null;
+                if (!action) return;   // 不是本面板当前在途的动作（旧会话残留 / 别的窗口）：不认领
+            } else {
+                // 老插件可能不带 actionId：按 modId 认领当前在途动作。
+                for (const candidate of activeActions.current.values()) {
+                    if (candidate.modId === modId) {
+                        action = candidate;
+                        break;
+                    }
+                }
+                if (!action) return;
+            }
+            if (action.modId !== modId) return;
+            if (payload.phase === 'done') {
+                setProgress(current => {
+                    if (!(modId in current)) return current;
+                    const next = { ...current };
+                    delete next[modId];
+                    return next;
+                });
+                if (action.settling) return;
+                action.settling = true;
+                action.lastActivity = Date.now();
+                /* `done` 成功与失败都会发，而且先于 `pushMods` 到达 —— 它不是成功信号。
+                 * 先看清单是否已经到了；没到就给清单一个短确认窗口，到点还没追上按失败收尾。 */
+                const installedNow = installedByIdRef.current.get(modId);
+                if (action.flow === 'install' && installedNow) {
+                    resolveAction(action, 'success');
+                    return;
+                }
+                if (action.flow === 'update' && isUpdateApplied(installedNow?.version, action.targetVersion)) {
+                    resolveAction(action, 'success');
+                    return;
+                }
+                if (action.settleTimer !== null) window.clearTimeout(action.settleTimer);
+                action.settleTimer = window.setTimeout(() => {
+                    action.settleTimer = null;
+                    const installed = installedByIdRef.current.get(modId);
+                    const satisfied = action.flow === 'install'
+                        ? installed !== undefined
+                        : isUpdateApplied(installed?.version, action.targetVersion);
+                    resolveAction(action, satisfied ? 'success' : 'failed');
+                }, SETTLE_TIMEOUT_MS);
+                return;
+            }
+            action.lastActivity = Date.now();
+            setProgress(current => ({ ...current, [modId]: payload }));
+            armDeadline(action, ACTION_TIMEOUT_MS);
+        });
+        return off;
+    }, [open, resolveAction, armDeadline]);
+
+    useEffect(() => () => {
+        if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+        /* 在途动作表不在卸载 cleanup 里清：StrictMode 重放会跑一次 cleanup 再重跑 setup，清了会把
+         * 刚发起的自动更新变成没人认领的孤儿。真实卸载时页面即将销毁，计时器最迟在兜底超时后自行收尾。 */
+    }, []);
+
+    const entries = useMemo(() => catalogState.catalog?.entries ?? [], [catalogState.catalog]);
     /* 只显示本插件支持的类目（用户：「只显示支持的歌词样式，其他模组不显示」）。判据见
      * [SUPPORTED_MOD_CATEGORIES]：上游 catalog 自带的 `category`，不是描述文本猜的。 */
     const supported = useMemo(() => entries.filter(isSupportedCategory), [entries]);
@@ -314,6 +567,22 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
         }),
         [mods, supported, installedById],
     );
+
+    /* 已装模组的「可更新」候选：卡片渲染 / 详情 / 自动更新扫描共用同一份 `resolveModUpdate` 与同一份
+     * `supported` 条目（与安装入口同样的可见范围）。手工导入、市场里没有同 id 条目、版本不可比或
+     * 缺校验信息的已装模组不在表里 —— 它们不进任何更新流程。 */
+    const updatesById = useMemo(() => {
+        const entryById = new Map<string, ModCatalogEntry>();
+        for (const entry of supported) entryById.set(entry.id, entry);
+        const map = new Map<string, ModUpdateCandidate>();
+        for (const mod of mods) {
+            const entry = entryById.get(mod.id);
+            if (!entry) continue;
+            const candidate = resolveModUpdate(mod, entry, embeddedFolia);
+            if (candidate) map.set(mod.id, candidate);
+        }
+        return map;
+    }, [mods, supported, embeddedFolia]);
 
     const categoriesById = useMemo(() => {
         const map = new Map<string, ModCatalogCategory>();
@@ -378,24 +647,57 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
         [listings, selectedId],
     );
 
-    const showNotice = useCallback((text: string) => {
-        setNotice(text);
-        if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
-        noticeTimer.current = window.setTimeout(() => setNotice(null), 4000);
-    }, []);
-
-    const onInstall = useCallback((entry: ModCatalogEntry) => {
-        if (!entry.canInstall || !entry.downloadUrl || !entry.downloadSha256 || !entry.downloadFileName) return;
+    /**
+     * 发一条安装/更新动作（既有的 `modAction({action:'install'})` 通道；下载、SHA-256 校验、原子替换、
+     * 保留启用/禁用状态全由插件 `FoliaModStore.install` 完成）。
+     *
+     * @param flow      `install` = 全新安装；`update` = 已装模组升级（成功判据不同，进度清理也不同）
+     * @param automatic 自动更新发起（只影响提示文案）
+     * @returns 是否真的发出了动作（校验信息不全 / 同模组已有在途动作 / 无宿主时为 false）
+     */
+    const onInstall = useCallback((entry: ModCatalogEntry, flow: ModFlow = 'install', automatic = false): boolean => {
+        if (!entry.canInstall || !entry.downloadUrl || !entry.downloadSha256 || !entry.downloadFileName) return false;
+        // 同一个模组同一时刻只允许一个动作：自动更新、手动更新、批量安装互不重复发。
+        for (const running of activeActions.current.values()) {
+            if (running.modId === entry.id) return false;
+        }
         const actionId = newModActionId();
-        pendingActionId.current = actionId;
-        setPending(entry.id);
+        const targetKey = flow === 'update' ? updateTargetKey(entry) : null;
+        if (targetKey !== null) {
+            /* 会话级去重：自动与手动发起都记上 —— 自动更新失败后不会被下一轮 effect 再次触发；
+             * 用户点「重试更新」是显式调用 onInstall，不查这个集合。 */
+            attemptedUpdates.current.add(targetKey);
+            // 新一轮更新开始：清掉该模组旧的失败标记（重试时按钮立刻回到更新中）。
+            setUpdateFailures(current => {
+                if (!(entry.id in current)) return current;
+                const next = { ...current };
+                delete next[entry.id];
+                return next;
+            });
+        }
+        const action: ActiveModAction = {
+            actionId,
+            modId: entry.id,
+            flow,
+            name: entry.name || entry.id,
+            targetVersion: entry.version,
+            targetKey,
+            automatic,
+            settling: false,
+            deadline: null,
+            settleTimer: null,
+            lastActivity: Date.now(),
+        };
+        activeActions.current.set(actionId, action);
+        setPending(current => ({ ...current, [entry.id]: flow }));
         setProgress(current => {
             if (!(entry.id in current)) return current;
             const next = { ...current };
             delete next[entry.id];
             return next;
         });
-        modAction({
+        armDeadline(action, ACTION_TIMEOUT_MS);
+        const posted = modAction({
             action: 'install',
             actionId,
             modId: entry.id,
@@ -409,8 +711,41 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
                 permissions: entry.permissions,
             },
         });
-        window.setTimeout(() => setPending(current => (current === entry.id ? null : current)), 90_000);
-    }, []);
+        if (!posted) {
+            /* dev.html / 没有宿主：不留一个转 90 秒的空圈，直接按失败收尾（更新会留下可重试的手动按钮）。 */
+            resolveAction(action, 'failed');
+            return false;
+        }
+        return true;
+    }, [armDeadline, resolveAction]);
+
+    /* 自动更新的一轮：面板打开 + 目录已加载/刷新 + 已装清单 + 内嵌版本有结论时触发。
+     *
+     * - 依赖里的 `catalogState.catalog` 在缓存命中/每次刷新回来时换新对象；`mods` 在插件重推已装
+     *   清单时换新；`pending` 在在途动作开始/结束时换新 —— 覆盖「更新途中 catalog 刷新成更新的
+     *   目标，等当前动作收尾后再处理」这条路径。
+     * - `embeddedResolved` 把首帧磁盘缓存压住，等 `/mod-host.json` 有结论，避免在不知道内嵌版本时
+     *   误判兼容性。
+     * - `attemptedUpdates` 是同步写入的 ref：effect 重入（刷新、StrictMode、重开面板）不会重发同一
+     *   目标；`planAutoModUpdates` 只从已装 `mods` 出发，未安装条目永远不会被自动安装。
+     * - `activeActions` 里正在跑别的动作的模组先跳过；那个动作收尾后 `pending` 变化会再跑一轮。 */
+    useEffect(() => {
+        if (!open || !embeddedResolved) return;
+        if (catalogState.catalog === null) return;
+        void pending; // 只作为「在途动作开始/收尾后重跑一轮」的触发器；真正读的是 activeActions.current 与 attemptedUpdates.current。
+        const busyMods = new Set<string>();
+        for (const action of activeActions.current.values()) busyMods.add(action.modId);
+        const candidates = planAutoModUpdates(mods, supported, embeddedFolia, attemptedUpdates.current)
+            .filter(candidate => !busyMods.has(candidate.id));
+        if (candidates.length === 0) return;
+        let started = 0;
+        for (const candidate of candidates) {
+            if (onInstall(candidate.entry, 'update', true)) started += 1;
+        }
+        if (started > 0) {
+            showNotice(translateRef.current('options.modMarketAutoUpdateStarted', { count: started }));
+        }
+    }, [open, embeddedResolved, catalogState.catalog, mods, supported, embeddedFolia, pending, onInstall, showNotice]);
 
     const onOpenSite = useCallback((url: string, host: string) => {
         openExternalUrl(url);
@@ -427,10 +762,6 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
 
     /** 批量卸载的二次确认态（WebView2 里没有可用的原生 `confirm`，见 runBatchUninstall）。 */
     const [batchUninstallConfirm, setBatchUninstallConfirm] = useState(false);
-
-    /** `installedById` 的 ref 镜像：批量安装的轮询回调需要读**最新**的清单，而闭包里的是旧的。 */
-    const installedByIdRef = useRef(installedById);
-    installedByIdRef.current = installedById;
 
     /* ------------------------------------------------------------------ 批量选择 */
     const toggleSelected = useCallback((id: string) => {
@@ -719,25 +1050,31 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
                                         </span>
                                     </button>
                                 </div>
-                                {isFolded ? null : group.items.map(item => (
-                                    <ModRow
-                                        key={item.id}
-                                        item={item}
-                                        active={item.id === selectedId}
-                                        progress={progress[item.id] ?? null}
-                                        pending={pending === item.id}
-                                        compatible={item.market ? isFoliaCompatible(item.market, embeddedFolia) : null}
-                                        t={t}
-                                        selecting={selecting}
-                                        checked={selectedIds.has(item.id)}
-                                        onToggleChecked={() => toggleSelected(item.id)}
-                                        onOpen={() => {
-                                            setSelectedId(item.id);
-                                            setNarrowDetail(true);
-                                        }}
-                                        onInstall={onInstall}
-                                    />
-                                ))}
+                                {isFolded ? null : group.items.map(item => {
+                                    const update = updatesById.get(item.id) ?? null;
+                                    const failure = updateFailures[item.id];
+                                    return (
+                                        <ModRow
+                                            key={item.id}
+                                            item={item}
+                                            active={item.id === selectedId}
+                                            progress={progress[item.id] ?? null}
+                                            pending={pending[item.id] !== undefined}
+                                            update={update}
+                                            updateFailed={update !== null && failure?.targetKey === update.targetKey}
+                                            compatible={item.market ? isFoliaCompatible(item.market, embeddedFolia) : null}
+                                            t={t}
+                                            selecting={selecting}
+                                            checked={selectedIds.has(item.id)}
+                                            onToggleChecked={() => toggleSelected(item.id)}
+                                            onOpen={() => {
+                                                setSelectedId(item.id);
+                                                setNarrowDetail(true);
+                                            }}
+                                            onInstall={onInstall}
+                                        />
+                                    );
+                                })}
                             </div>
                         );
                     })}
@@ -746,6 +1083,9 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
         </div>
     );
 
+    const selectedUpdate = selected === null ? null : (updatesById.get(selected.id) ?? null);
+    const selectedUpdateFailed = selected !== null && selectedUpdate !== null
+        && updateFailures[selected.id]?.targetKey === selectedUpdate.targetKey;
     const detail = selected === null ? null : (
         <ModDetail
             item={selected}
@@ -754,7 +1094,9 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
             categoryLabel={categoryLabel(selected.category)}
             compatible={selected.market ? isFoliaCompatible(selected.market, embeddedFolia) : null}
             progress={progress[selected.id] ?? null}
-            pending={pending === selected.id}
+            pending={pending[selected.id] !== undefined}
+            update={selectedUpdate}
+            updateFailed={selectedUpdateFailed}
             narrow={!wide}
             hostOf={hostOf}
             t={t}
@@ -797,6 +1139,7 @@ export const ModMarketPanel: React.FC<ModMarketPanelProps> = ({ open, onClose, s
             data-spw-mod-market-status={catalogState.status}
             data-spw-mod-market-catalog-total={catalogState.catalog?.entries.length ?? 0}
             data-spw-mod-market-standalone={standalone ? 'true' : 'false'}
+            data-spw-market-update-count={updatesById.size}
             role="dialog"
             aria-modal="true"
             aria-label={t('options.modMarketTitle')}
@@ -953,11 +1296,13 @@ const ModAvatar: React.FC<{ name: string; id: string; previewUrl: string | null;
     );
 };
 
-/** caps 小徽章：版本过期 / Beta（上游 `Mark` 同形）。 */
-const Mark: React.FC<{ children: React.ReactNode; tone?: 'beta' | 'warn' }> = ({ children, tone = 'beta' }) => {
+/** caps 小徽章：版本过期 / Beta / 可更新（上游 `Mark` 同形）。 */
+const Mark: React.FC<{ children: React.ReactNode; tone?: 'beta' | 'warn' | 'accent' }> = ({ children, tone = 'beta' }) => {
     const toneClass = tone === 'beta'
         ? 'border-violet-400/40 text-violet-400'
-        : 'border-[color:var(--st-warn)]/50 text-[color:var(--st-warn)]';
+        : tone === 'accent'
+            ? 'border-[color:var(--st-accent)]/50 text-[color:var(--st-accent)]'
+            : 'border-[color:var(--st-warn)]/50 text-[color:var(--st-warn)]';
     return <span className={`shrink-0 whitespace-nowrap rounded-full border px-1.5 py-px text-[10px] leading-[14px] ${toneClass}`}>{children}</span>;
 };
 
@@ -965,8 +1310,12 @@ const ModRow: React.FC<{
     item: Listing;
     active: boolean;
     progress: ModProgressMessage | null;
-    /** 刚点过安装、插件还没回传第一条进度。没有它的话，从点击到首帧进度之间界面毫无反应。 */
+    /** 刚点过安装/更新、插件还没回传第一条进度（或已 done、正在等清单确认）。 */
     pending: boolean;
+    /** 市场上有更新版本的候选；null = 无更新。 */
+    update: ModUpdateCandidate | null;
+    /** 上一次（自动或手动）更新失败，仍可手动重试。 */
+    updateFailed: boolean;
     compatible: boolean | null;
     /** 多选模式：左侧出现复选框，点击整行变成「切换选中」而不是「打开详情」。 */
     selecting: boolean;
@@ -974,22 +1323,27 @@ const ModRow: React.FC<{
     onToggleChecked: () => void;
     t: (key: string, options?: Record<string, unknown>) => string;
     onOpen: () => void;
-    onInstall: (entry: ModCatalogEntry) => void;
-}> = ({ item, active, progress, pending, compatible, selecting, checked, onToggleChecked, t, onOpen, onInstall }) => {
-    /* 忙碌态要看**两个**来源：`pending` 是「我刚点了安装」，`progress` 是「插件已经在报进度」。
+    onInstall: (entry: ModCatalogEntry, flow?: ModFlow) => void;
+}> = ({ item, active, progress, pending, update, updateFailed, compatible, selecting, checked, onToggleChecked, t, onOpen, onInstall }) => {
+    /* 忙碌态要看**两个**来源：`pending` 是「我刚点了安装/更新」，`progress` 是「插件已经在报进度」。
      *
      * 只看 progress 是不够的 —— 插件那边有 200 ms 节流（`ModProgressThrottle`），再加上 IPC 往返，
      * 从点击到第一条进度之间有一段完全空白的窗口，用户看到的是「点了没反应」，于是会再点一次。
      * 那正是「下载动画响应不及时」的全部来源：不是下载慢，是这几十到几百毫秒里界面什么都没说。 */
     const busy = pending || (progress !== null && progress.phase !== 'done');
+    /* 已装模组的忙碌 = 正在更新（更新走同一条 install 通道；模组本来就一直在已装清单里）。 */
+    const updating = busy && item.installed !== null;
     /* 已知总量的百分比；`total <= 0` 表示分母未知（分块传输 / 解包），这时画不定长条。
      * 与插件侧 `ModProgressThrottle` 的判据一致：它也用 `total > 0` 才算出百分比。 */
     const rowPercent = progress !== null && progress.total > 0
         ? Math.min(100, Math.max(0, Math.round((progress.received / progress.total) * 100)))
         : null;
-    /* 版本不匹配只是**提示**：徽章留着告诉用户「它没跟上内嵌版本」，但安装按钮照旧给 ——
+    /* 版本不匹配只是**提示**：徽章留着告诉用户「它没跟上内嵌版本」，但安装/手动更新按钮照旧给 ——
      * 模组可能部分可用，能不能用该由用户自己试，不该由我们替他判死。 */
     const outdated = compatible === false;
+    /* 只有「目标仍是当前这条 catalog 版本」的失败标记才显示；catalog 换目标后旧失败自然失效。 */
+    const failed = update !== null && updateFailed;
+    const marketEntry = item.market;
     return (
         <div
             role="button"
@@ -999,6 +1353,10 @@ const ModRow: React.FC<{
             data-installed={item.installed ? 'true' : 'false'}
             data-spw-market-category={item.category ?? ''}
             data-spw-market-compatible={compatible === null ? 'unknown' : compatible ? 'true' : 'false'}
+            data-spw-market-update-available={update ? 'true' : 'false'}
+            data-spw-market-update-version={update ? update.version : ''}
+            data-spw-market-updating={updating ? 'true' : 'false'}
+            data-spw-market-update-failed={failed ? 'true' : 'false'}
             data-spw-market-checked={selecting ? (checked ? 'true' : 'false') : undefined}
             onClick={selecting ? onToggleChecked : onOpen}
             onKeyDown={event => {
@@ -1036,15 +1394,34 @@ const ModRow: React.FC<{
                 <span className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate text-[13px] font-medium text-[color:var(--st-t1)]">{item.name}</span>
                     {item.version ? <span className="shrink-0 text-[11px] text-[color:var(--st-t3)]">v{item.version}</span> : null}
+                    {update ? (
+                        <span
+                            className="shrink-0 whitespace-nowrap text-[11px] font-medium text-[color:var(--st-accent)]"
+                            data-spw-market-update-target={item.id}
+                            title={t('options.modMarketUpdateAvailableHint')}
+                        >
+                            → v{update.version}
+                        </span>
+                    ) : null}
                 </span>
                 {item.description ? (
                     <span className="truncate text-[11.5px] leading-[17px] text-[color:var(--st-t2)]">{item.description}</span>
                 ) : null}
-                <span className="flex min-w-0 items-center gap-1.5 pt-0.5">
+                <span className="flex min-w-0 flex-wrap items-center gap-1.5 pt-0.5">
                     {item.author ? <span className="truncate text-[11px] text-[color:var(--st-t3)]">{item.author}</span> : null}
                     {outdated ? (
                         <span data-spw-market-incompatible={item.id} title={t('options.modMarketIncompatibleHint')}>
                             <Mark tone="warn">{t('options.modMarketIncompatible')}</Mark>
+                        </span>
+                    ) : null}
+                    {update ? (
+                        <span data-spw-market-update-badge={item.id} title={t('options.modMarketUpdateAvailableHint')}>
+                            <Mark tone="accent">{t('options.modMarketUpdateAvailable')}</Mark>
+                        </span>
+                    ) : null}
+                    {failed ? (
+                        <span data-spw-market-update-failed-badge={item.id} title={t('options.modMarketUpdateFailedHint')}>
+                            <Mark tone="warn">{t('options.modMarketUpdateFailed')}</Mark>
                         </span>
                     ) : null}
                 </span>
@@ -1064,9 +1441,43 @@ const ModRow: React.FC<{
             </span>
             <span className="shrink-0" onClick={event => event.stopPropagation()}>
                 {item.installed ? (
-                    <span className="text-[11px] text-[color:var(--st-t3)]" data-spw-market-installed-mark="true">
-                        {item.installed.enabled ? t('options.modMarketInstalled') : t('options.modMarketDisabled')}
-                    </span>
+                    updating ? (
+                        /* 已装模组更新中：状态位直接写「更新中 n%」（分母未知时只写「更新中…」）。
+                         * 旧逻辑在已装行上先渲染「已安装」，进度只字不提 —— 用户看不出它在更新。 */
+                        <span
+                            className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-md bg-[var(--st-fill)] px-2 text-[11px] text-[color:var(--st-t2)]"
+                            data-spw-market-update-progress="true"
+                            data-spw-market-update-percent={rowPercent === null ? undefined : rowPercent}
+                        >
+                            <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                            {rowPercent === null
+                                ? t('options.modMarketUpdating')
+                                : t('options.modMarketUpdatingPercent', { percent: rowPercent })}
+                        </span>
+                    ) : (
+                        <span className="flex items-center gap-1.5">
+                            <span className="text-[11px] text-[color:var(--st-t3)]" data-spw-market-installed-mark="true">
+                                {item.installed.enabled ? t('options.modMarketInstalled') : t('options.modMarketDisabled')}
+                            </span>
+                            {update && marketEntry ? (
+                                /* 手动入口：自动更新尚未跑（或内嵌版本未知 / 新版本不兼容 / 上次失败）时，
+                                 * 已装行上直接给「更新 / 重试更新」按钮 —— 与详情页同一个 onInstall 通道。 */
+                                <button
+                                    type="button"
+                                    data-spw-market-update-button={item.id}
+                                    data-spw-market-update-retry={failed ? 'true' : 'false'}
+                                    onClick={() => onInstall(marketEntry, 'update')}
+                                    className={`inline-flex h-6 items-center whitespace-nowrap rounded-md px-2 text-[11.5px] font-medium transition-[opacity] hover:opacity-90 ${
+                                        failed
+                                            ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'
+                                            : 'bg-[var(--st-fill2)] text-[color:var(--st-t1)]'
+                                    }`}
+                                >
+                                    {failed ? t('options.modMarketUpdateRetry') : t('options.modMarketUpdate')}
+                                </button>
+                            ) : null}
+                        </span>
+                    )
                 ) : busy ? (
                     /* 忙碌时给**文字**而不是只有一个转圈：`pending` 阶段还没有百分比，用「准备中」
                      * 明确告诉用户「已经收到了你的点击」；有了百分比就换成数字。 */
@@ -1122,15 +1533,19 @@ const ModDetail: React.FC<{
     compatible: boolean | null;
     progress: ModProgressMessage | null;
     pending: boolean;
+    /** 市场上有更新版本的候选；null = 无更新。 */
+    update: ModUpdateCandidate | null;
+    /** 上一次（自动或手动）更新失败，仍可手动重试。 */
+    updateFailed: boolean;
     narrow: boolean;
     hostOf: (url: string) => string;
     t: (key: string, options?: Record<string, unknown>) => string;
     onBack: () => void;
-    onInstall: (entry: ModCatalogEntry) => void;
+    onInstall: (entry: ModCatalogEntry, flow?: ModFlow) => void;
     onUninstall: (mod: InjectedMod) => void;
     onToggle: (mod: InjectedMod) => void;
     onOpenSite: (url: string, host: string) => void;
-}> = ({ item, installed, market, categoryLabel, compatible, progress, pending, narrow, hostOf, t, onBack, onInstall, onUninstall, onToggle, onOpenSite }) => {
+}> = ({ item, installed, market, categoryLabel, compatible, progress, pending, update, updateFailed, narrow, hostOf, t, onBack, onInstall, onUninstall, onToggle, onOpenSite }) => {
     const [tab, setTab] = useState<DetailTab>('readme');
     useEffect(() => {
         // 已装的开在权限页（用户多半来查「它要什么权限」），未装的先看说明（上游同判据）。
@@ -1140,6 +1555,9 @@ const ModDetail: React.FC<{
     /* 版本不匹配不挡安装（见 ModRow 同名注释）：这里只负责把「它没跟上」讲清楚。 */
     const outdated = compatible === false;
     const busy = pending || (progress !== null && progress.phase !== 'done');
+    /* 已装详情页的忙碌 = 正在更新（模组一直在已装清单里，更新走的仍是 install 通道）。 */
+    const updating = busy && installed !== null;
+    const updateFailedShown = installed !== null && update !== null && updateFailed;
     /* 详情页的百分比，判据与 `ModRow` 相同（`total > 0` 才算得出）。 */
     const detailPercent = progress !== null && progress.total > 0
         ? Math.min(100, Math.max(0, Math.round((progress.received / progress.total) * 100)))
@@ -1155,7 +1573,13 @@ const ModDetail: React.FC<{
     ];
 
     return (
-        <div className="flex h-full min-h-0 flex-col" data-spw-market-detail={item.id}>
+        <div
+            className="flex h-full min-h-0 flex-col"
+            data-spw-market-detail={item.id}
+            data-spw-market-update-available={update ? 'true' : 'false'}
+            data-spw-market-updating={updating ? 'true' : 'false'}
+            data-spw-market-update-failed={updateFailedShown ? 'true' : 'false'}
+        >
             {narrow ? (
                 <button
                     type="button"
@@ -1179,11 +1603,17 @@ const ModDetail: React.FC<{
                             </span>
                         ) : null}
                         {market?.origin === 'beta' ? <Mark>Beta</Mark> : null}
+                        {update ? <Mark tone="accent">{t('options.modMarketUpdateAvailable')}</Mark> : null}
                     </div>
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-[12px] text-[color:var(--st-t3)]">
                         {item.author ? <span className="text-[color:var(--st-t2)]">{item.author}</span> : null}
                         <span className="font-mono text-[11px]">{item.id}</span>
                         {item.version ? <span>v{item.version}</span> : null}
+                        {update ? (
+                            <span className="font-medium text-[color:var(--st-accent)]" data-spw-market-update-target={item.id}>
+                                → v{update.version}
+                            </span>
+                        ) : null}
                     </div>
                     {market?.description ? (
                         <p className="text-[12.5px] leading-[19px] text-[color:var(--st-t2)]">{market.description}</p>
@@ -1195,6 +1625,24 @@ const ModDetail: React.FC<{
                                 <Button onClick={() => onToggle(installed)}>
                                     {installed.enabled ? t('options.modMarketDisable') : t('options.modMarketEnable')}
                                 </Button>
+                                {updating ? (
+                                    <span
+                                        className="inline-flex h-8 items-center gap-1.5 text-[12px] text-[color:var(--st-t2)]"
+                                        data-spw-market-update-progress="true"
+                                        data-spw-market-update-percent={detailPercent === null ? undefined : detailPercent}
+                                    >
+                                        <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                                        {detailPercent === null
+                                            ? t('options.modMarketUpdating')
+                                            : t('options.modMarketUpdatingPercent', { percent: detailPercent })}
+                                    </span>
+                                ) : update && market ? (
+                                    /* 手动「更新 / 重试更新」：兼容性不匹配、内嵌版本未知或上次失败时的出口；
+                                     * 与自动更新同一条 onInstall('update') → modAction install 通道。 */
+                                    <Button variant="primary" icon={Download} onClick={() => onInstall(market, 'update')}>
+                                        {updateFailedShown ? t('options.modMarketUpdateRetry') : t('options.modMarketUpdate')}
+                                    </Button>
+                                ) : null}
                                 <Button variant="quiet" icon={Trash2} onClick={() => onUninstall(installed)}>
                                     {t('options.modMarketUninstall')}
                                 </Button>
@@ -1237,6 +1685,31 @@ const ModDetail: React.FC<{
                                 {market?.foliaRange ? (
                                     <span className="opacity-80">（{t('options.modMarketRequires', { range: market.foliaRange })}）</span>
                                 ) : null}
+                            </span>
+                        ) : null}
+                        {/* 更新说明：自动更新的策略在这里对用户讲明白（为什么会自动更新 / 为什么只给手动按钮 /
+                         * 上次失败怎么重试）。只在已装且不在更新中时显示。 */}
+                        {installed && update && !updating ? (
+                            <span
+                                className={`inline-flex items-start gap-1 text-[11px] leading-[16px] ${
+                                    updateFailedShown ? 'text-[color:var(--st-warn)]' : 'text-[color:var(--st-t3)]'
+                                }`}
+                                data-spw-market-update-note="true"
+                                data-spw-market-update-note-kind={updateFailedShown ? 'failed' : update.auto ? 'auto' : update.manualReason ?? 'manual'}
+                                title={updateFailedShown ? t('options.modMarketUpdateFailedHint') : undefined}
+                            >
+                                {updateFailedShown
+                                    ? <AlertTriangle size={11} className="mt-0.5 shrink-0" aria-hidden="true" />
+                                    : <Info size={11} className="mt-0.5 shrink-0" aria-hidden="true" />}
+                                <span>
+                                    {updateFailedShown
+                                        ? t('options.modMarketUpdateNoteFailed', { version: update.version })
+                                        : update.auto
+                                            ? t('options.modMarketUpdateNoteAuto', { version: update.version })
+                                            : update.manualReason === 'incompatible'
+                                                ? t('options.modMarketUpdateNoteIncompatible', { version: update.version, range: market?.foliaRange ?? '' })
+                                                : t('options.modMarketUpdateNoteUnknownHost', { version: update.version })}
+                                </span>
                             </span>
                         ) : null}
                     </div>

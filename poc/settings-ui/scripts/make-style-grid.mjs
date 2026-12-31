@@ -59,13 +59,16 @@ const OUT = outArg ? resolve(REPO, outArg) : resolve(REPO, 'docs/images/style-gr
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 
 /**
- * The 17 lyric modes in shelf order.
+ * The 20 lyric modes in shelf order.
  *
  * Kept as a plain literal on purpose: `check-style-sync.mjs` treats it as one of the mechanical id
  * lists (it diffs it against upstream's BUILTIN_VISUALIZER_MODES and can `--write` it), so the exact
- * shape `const MODES = [
-    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'metaphor', 'classic', 'cadenza',
-    'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
+ * shape stays machine-patchable.
+ */
+const MODES = [
+    'tune', 'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'miro', 'metaphor',
+    'classic', 'cadenza', 'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella',
+    'diorama', 'still',
 ];
 
 /** Folia's own kit values (components/modal/settings/kit): the tile frame, the grid, the header. */

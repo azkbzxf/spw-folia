@@ -13,8 +13,9 @@
   if (window.__SPW_FOLIA_OVERLAY__) return;
 
   var MODES = [
-    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'metaphor', 'classic', 'cadenza',
-    'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still'
+    'tune', 'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'miro', 'metaphor',
+    'classic', 'cadenza', 'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella',
+    'diorama', 'still'
   ];
 
   function el(tag, style, text) {

@@ -1,13 +1,13 @@
 # 注入式设置 UI 与实时预览
 
 设置窗口不是清洁室重写：它直接复用 Folia 自己的 React 组件（`StudioWindow` / kit /
-`VisPlaygroundSettingsPanel` / 16 个样式设置面板 / 背景卡片 / zh-CN 文案），Vite 用别名 `@/` 指向
+`VisPlaygroundSettingsPanel` / 各样式设置面板 / 背景卡片 / zh-CN 文案），Vite 用别名 `@/` 指向
 Folia 源码，本工程只加一层适配（store、bridge、publisher、Stage 预览、样式 registry 壳）。
 
 本文覆盖两块密不可分的内容：**设置岛本身的构建与契约**（§1–§8）与**左侧大预览的 iframe 机制**
 （§9）。两者同属一个 bundle、共用同一条 config 数据流。
 
-上游 Folia **0.7.26**（AGPL-3.0），源码在 `work/folia/folia-major-main`。
+上游 Folia **0.8.6**（AGPL-3.0），源码在 `work/folia/folia-major-main`。
 
 ## 1. 架构
 
@@ -33,7 +33,7 @@ Folia dist/index.html（真实播放页，OBS 模式）
 ```bash
 cd poc/settings-ui
 pnpm install
-pnpm thumbs          # 采集 17 张样式帧 -> public/thumbs/*.jpg（首次/换上游后必跑）
+pnpm thumbs          # 采集 20 张样式帧 -> public/thumbs/*.jpg（首次/换上游后必跑）
 pnpm build           # = vite build，产物在 dist/
 ```
 
@@ -78,7 +78,7 @@ pnpm build           # = vite build，产物在 dist/
 | 行组件与格式化 `percent()`/`times()`、SliderRow 拖动提交语义 | `src/components/visualizer/panelRows.tsx` |
 | 智能动感模式卡片 | `src/components/visualizer/SmartBeatSettingsCard.tsx` |
 | 动感效果组 | `src/components/visualizer/BeatEffectsGroup.tsx` + `src/services/beatFx/beatEffects.ts` |
-| 样式设置面板 | `settings.tsx` 内各 entry 的 `renderSettingsPanel` + `sonnet/`、`tempera/`、`lumiere/`、`hanabi/`、`machi/`、`nebbia/`、`monet/`、`pendolo/`、`cadenza/`（`still` 无面板 → 空态「这个样式没有参数」）。**现行 17 样式里 16 个带面板**（0.7.26 起心象也有了自己的渲染面板） |
+| 样式设置面板 | `styles.tsx` 内各 entry 的 `renderSettingsPanel` + `sonnet/`、`tempera/`、`lumiere/`、`hanabi/`、`machi/`、`nebbia/`、`metaphor/`、`tune/`、`monet/`、`pendolo/`、`cadenza/` 等上游面板，以及米偌的 entry 内联面板（本页 `MiroSettingsPanel` 照抄）和 `still` 无面板 → 空态「这个样式没有参数」。**现行 20 样式里 19 个带面板**（只有静止没有；0.8.6 新增调谐与米偌，均带面板） |
 | 歌词画布的「渲染」两行（#929） | `src/components/visualizer/renderQuality/LyricRenderQualityRows.tsx`；各面板自己把它放进一个 `options.lyricRenderSection` 组。**本轮不加裁剪**：它读的全局挡位由本页 store 提供（§3.3） |
 | 背景设置卡片 | `src/components/visualizer/backgrounds/{common,latent,monet,nomand,sora}/*SettingsCard.tsx` |
 | 全部默认值（tuning、smartBeat、背景 tuning、阈值） | `src/types.ts` 的 `DEFAULT_*_TUNING` / `DEFAULT_SMART_BEAT_SETTINGS` 等 |
@@ -89,7 +89,7 @@ pnpm build           # = vite build，产物在 dist/
 
 - `src/model/settings.ts`：zustand store（Folia 持久化层换成内存 + 桥），字段/默认值镜像 Folia
   与 `packaging/testdata/default-settings.json`。
-- `src/model/styles.tsx`：17 个样式 entry 壳（`mode/order/labelKey/labelFallback/thumb/
+- `src/model/styles.tsx`：20 个样式 entry 壳（`mode/order/labelKey/labelFallback/thumb/
   renderSettingsPanel/beatEffects/ownFontSizeNoticeKey`），顺序与 `registry.order` 一致 →
   网格（17 样式 + 随机）。模块加载时断言其 mode 集合与顺序 == `STYLE_MODE_SHELF_ORDER`。
 - `src/model/Stage.tsx` / `LivePreview.tsx`：左侧大预览（同源 iframe，见 §9）。
@@ -144,7 +144,7 @@ pnpm build           # = vite build，产物在 dist/
 ```jsonc
 {
   "version": 1,
-  "styleId": "sonnet",                 // 正在画的样式：17 个内置 id 之一，或 mod:<modId>:<vizId>
+  "styleId": "sonnet",                 // 正在画的样式：20 个内置 id 之一，或 mod:<modId>:<vizId>
   "smartBeat": {                       // 必须始终是对象；写成 true 会让面板崩（smartBeat.effects[...]）
     "enabled": true,
     "effects": {}                      // { "<effectId>": { "on": true, "strength": 1.0 } }
@@ -427,7 +427,7 @@ composition。Folia 0.7.25 给 `TemperaTuning` 新增 `depthOfField` / `depthPan
 ### 4.3 歌词样式的选择与「记住上一次」
 
 **一个值，不是两个。** `useSettingsStore.visualizerMode` 就是「正在画的样式」，同时也是设置树里的
-`styleId`：它可以是 17 个内置 id 之一，也可以是 `mod:<modId>:<vizId>`。旧实现把它拆成
+`styleId`：它可以是 20 个内置 id 之一，也可以是 `mod:<modId>:<vizId>`。旧实现把它拆成
 `visualizerMode`（内置）+ `modVisualizerMode`（模组）两份、再由 `effectiveVisualizerMode()`
 合成，结果货架、发布器、设置面板、随机池、缺失提示五处各有一套「谁优先」的规则 ——
 漏一处就是「货架高亮房间、画面却是 still」。

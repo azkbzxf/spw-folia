@@ -72,6 +72,10 @@ export interface TransparencyCompatContext {
 }
 
 const STYLE_COMPAT: Record<StyleMode, TransparencyCompat> = {
+    /* 0.8.6 调谐 (order 5): `background: false` — PixiJS ASCII scenes paint the whole viewport and
+     * no tuning key removes the scene (character / scene / keywordColors only). Same conservative
+     * `unsupported` verdict as machi / nebbia / metaphor; not alpha-probe measured. */
+    tune: 'unsupported',
     sonnet: 'native',
     tempera: 'tuned',
     lumiere: 'tuned',
@@ -95,6 +99,11 @@ const STYLE_COMPAT: Record<StyleMode, TransparencyCompat> = {
      * pink haze, and it exposes no tuning key that removes the scene. `unsupported` is the conservative
      * verdict, consistent with the rest of this table; a real alpha probe could only ever relax it. */
     metaphor: 'unsupported',
+    /* 0.8.6 米偌 (order 29.25): the paper is a full-viewport canvas layer, but its own tuning
+     * `transparent` hides the paper (VisualizerMiro draws no paper and clears the canvas) and its
+     * entry's `background` function then hands over the shared background. So `tuned`: publish
+     * `{ transparent: true }` while the window is transparent; snowNight is forced off with it. */
+    miro: 'tuned',
     classic: 'native',
     cadenza: 'native',
     partita: 'native',
@@ -223,6 +232,10 @@ export const transparentStyleTuning = (
             // Left as-is: bloom (a threshold-0.5 glow around bright pixels, not a plate) and the small
             // overlay frame (overlay.ts: seal letters, corner marks — a few unit-percent, like sonnet).
             return { sky: 0, collage: 0 };
+        case 'miro':
+            // `transparent` hides the paper canvas; `snowNight` also clears the paper and must be
+            // off so the snow overlay / paper does not remain (miroTuning.normalize enforces this too).
+            return { transparent: true, snowNight: false };
         default:
             return null;
     }

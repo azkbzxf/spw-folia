@@ -1,6 +1,6 @@
 # 音频分析与播放时间线
 
-> 插件 v0.4.19 / 上游 Folia 0.7.26。本文是音频链路与播放时钟的**实现契约**：原生分析器的公共 API 与文件集、
+> 插件 v0.7.0 / 上游 Folia 0.8.6。本文是音频链路与播放时钟的**实现契约**：原生分析器的公共 API 与文件集、
 > 频谱算法与标定口径、Kotlin 时间线的锚点模型、与 SPW `PlaybackExtensionPoint` 的接线。
 >
 > 字段级协议见 [`docs/protocol.md`](protocol.md) §5（宿主 ↔ 页面）与 §1（插件 → 宿主 `state`）——本文不重复
@@ -108,7 +108,7 @@ public sealed class LoopbackAnalyzer : IDisposable {
 ```
 
 **生命周期契约**：`Start()` 无默认渲染端点 / 未被授权时抛 `InvalidOperationException("loopback capture start
-failed: …")`，5 s 内没起来抛 `TimeoutException`；宿主捕获后进入呼吸降级（§7）。`Stop()`/`Dispose()` 之后再
+failed: …")`，5 s 内没起来抛 `TimeoutException`；宿主捕获后进入呼吸降级（§8）。`Stop()`/`Dispose()` 之后再
 `Start()` 同一实例未定义——宿主只建一个实例，关窗 `Stop()`。
 
 ### 2.3 频谱与帧契约（对应 [`docs/protocol.md`](protocol.md) §5）
@@ -308,7 +308,23 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
 
 ---
 
-## 6. HostPlaybackProbe（宿主真实位置反射探测，未接线）
+## 6. 歌词预备倒计时点（发布给播放器的 LyricData）
+
+- **作用**：上游 Folia 对长前奏 / 长间奏会插入一行 `fullText: '......'` 的「预备倒计时点」占位行——六个按 `words` 逐字计时的 `.`。`classic`、`diorama`（相机对 `isInterludeLine` 的行不取景）、`cadenza`、`cappella`、`machi` 等样式靠它画出倒计时点 / 把空隙当间奏处理；没有它，长空隙只是空着，倒计时点和间奏特殊表现都不会出现。
+- **此前为什么没有**：上游解析器在 `finalizeParsedLyricLines` 里调用 `attachInterludes`（`work/folia/folia-major-main/src/utils/lyrics/parserCore.ts`，0.8.6），但 spw-folia 的歌词不走上游解析器：`poc/settings-ui/src/publisher/config.ts` 的 `buildLyricData` 只把 SPW 协议的 `{startMs,endMs,main,sub,cells}` 逐行映射成 `Line[]` 就发布，从未插入倒计时行，所以播放器页永远收不到 `......`。
+- **现在怎么做**：`buildLyricData` 把真实行经 `buildLine` 映射后，对这份新数组调用一次 `attachInterludes`（`poc/settings-ui/src/publisher/interludes.ts`），结果放进 `LyricData.lines`（`buildConfig` 照旧原样发布 `lyrics`）。阈值与计时与上游 0.8.6 逐字一致：
+  - 首行 `startTime > 3` 秒：插入 `[0.5, 首行.startTime - 0.5]`；
+  - 相邻两行 `gap = 下一行.startTime - 当前行.endTime > 3` 秒：插入 `[当前行.endTime + 0.05, 下一行.startTime - 0.05]`；
+  - 恰好 3 s 或更短不插；行内 6 个 word 都是 `text: '.'`，第 i 个（0..5）`startTime = start + i * (duration / 6)`、`endTime = start + (i + 1) * (duration / 6)`；`fullText: '......'`，不带 `translation` / `romanization` / `id`。
+  - 倒计时的起止用的是**行级** `endTime`（即 SPW 的 `endMs`），不是最后一个字的结束时间；真实行的 `words` / `translation` / `romanization` / `id` 保持 `buildLine` 原样输出。
+- **防重复**：每次 `buildLyricData` 都从原始 `track.lyrics` 映射出新行数组再应用一次，不把结果写回 `track.lyrics`，所以重复发布（`config` 重算 / 设置变更）不会叠加。规则本身也是幂等的：插入的倒计时行把空隙填满（首行起点变成 0.5s、行间只剩 0.05s 边距），再应用一次不再满足 `>3s`；与上游一致，**不**另加「发现已有 `......` 跳过」的捷径——输入本来就有 `......` 行时仍按同一规则补足其它空隙。
+- **为什么本地镜像而不 import 上游**：`vite.config.ts` 的 `STUB_RULES` 把上游源码 importer 的 `lyrics/parserCore` 映射到 `src/stubs/lyricsParserCore.ts`（其中 `attachInterludes` 是原样返回的占位实现），但这条规则对 publisher 不生效：publisher 直接 `import '@/utils/lyrics/parserCore'` 会绕开 stub 拉到真实解析器，把 TTML、`xmldom` 以及 LRC/YRC/QRC/KRC/… 全部解析逻辑拖进设置窗 bundle；干净检出里 `poc/settings-ui` 也没有 `@applemusic-like-lyrics/ttml`、`@xmldom/xmldom` 依赖。`publisher/interludes.ts` 因此只镜像 `attachInterludes` 的纯计时逻辑（零运行时依赖）；上游若改阈值 / 形状，同步改它和 `poc/settings-ui/scripts/check-interlude-countdown.mjs`。
+- **不受影响的两处消费方**：`useConfigPublisher.ts` 的 `toPublisherLyrics` 与 `model/currentLyric.ts` 的 `currentLyricText` 读取的是桥的原始输入 `inputs.lyrics`（SPW 协议行或宿主给的 Folia `LyricData`），不是发布出去的 `config.lyrics`；倒计时行只存在于发布给播放器页的 `LyricData.lines` 中，设置岛的「当前行」不会被 `......` 抢走。
+- **回归**：`node poc/settings-ui/scripts/check-interlude-countdown.mjs`（纯 Node，无浏览器 / 网络）；通过 `registerHooks` 换掉 `config.ts` 里与歌词映射无关的重依赖，执行真实的 `buildLyricData` / `buildLine` / `attachInterludes`，覆盖长前奏、3 s 边界、中段空隙、多段混合、译文 / 罗马音 / id / words 保留、输入不变、重复调用幂等与输入自带 `......` 行的上游行为。
+
+---
+
+## 7. HostPlaybackProbe（宿主真实位置反射探测，未接线）
 
 - 文件 `poc/audio/src/spwfolia/probe/HostPlaybackProbe.kt`（+ `tests/spwfolia/probe/HostPlaybackProbeTest.kt`）。
   动机：Workshop API 的 1 Hz 是插件侧唯一权威时间源，但宿主进程内其实能反射读到 Pisces 播放器位置。
@@ -324,7 +340,7 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
 
 ---
 
-## 7. 已知限制
+## 8. 已知限制
 
 - **只抓 shared-mode 渲染流**：播放器若用 ASIO/独占模式（WASAPI exclusive），loopback 抓不到，表现为静音帧 →
   呼吸降级，不报错。SPW 默认 WASAPI/共享，正常。
@@ -351,7 +367,7 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
 
 ---
 
-## 8. 维护入口
+## 9. 维护入口
 
 | 路径 | 说明 |
 |---|---|
@@ -361,7 +377,7 @@ class FoliaPlaybackExtension : PlaybackExtensionPoint {
 | `poc/audio/kotlin/dev/spw/folia/PlaybackTimeline.kt` | 时间线单文件（`PlaybackTimeline` + `TimelineController` + 回调接口） |
 | `spw-folia/src/main/kotlin/dev/spw/folia/PlaybackTimeline.kt` | 插件内的同一份（`diff` 应为空） |
 | `spw-folia/src/main/kotlin/dev/spw/folia/FoliaPlaybackExtension.kt` | 与 SPW `PlaybackExtensionPoint` 的接线、曲目/封面/歌词回调 |
-| `poc/audio/src/spwfolia/**` | Kotlin 侧镜像：`FoliaAudioState.kt`、`SharedAudioRing.kt`（`SpectrumReader`）、`probe/HostPlaybackProbe.kt`（未接线，§6） |
+| `poc/audio/src/spwfolia/**` | Kotlin 侧镜像：`FoliaAudioState.kt`、`SharedAudioRing.kt`（`SpectrumReader`）、`probe/HostPlaybackProbe.kt`（未接线，§7） |
 | `poc/audio/tests/**` | `PlaybackTimelineTest` / `SpectrumReaderTest` / `HostPlaybackProbeTest`（`main()` 断言式，`run-tests.sh` 驱动） |
 | `poc/audio/build-kotlin.sh` / `run-tests.sh` | 无 Gradle 的 Kotlin 编译/测试脚本（编译器取自 Gradle 缓存） |
 | `poc/audio/tools/*.py` | `gen_test_audio.py`（合成测试 WAV：单音/踢鼓/标定扫频）、`analyze_capture.py`（JSONL 分析：fps/延迟/频带/标定/BPM） |

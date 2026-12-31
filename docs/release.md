@@ -3,7 +3,7 @@
 本文只讲**现在怎么打包、怎么发布**：发布物由什么组成、构建顺序、组装命令、体积门限、发版检查表、
 打包布局验收。它不记录"某个版本怎么一步步做出来"——那属于 Git 历史与 GitHub Releases。
 
-当前版本 **v0.6.3**（正式版，内嵌 Folia 0.8.2，18 种样式）。产物体积、条数与哈希见文末台账。
+当前版本 **v0.7.0（预览版）**（内嵌 Folia 0.8.6，20 种样式）。产物体积、条数与哈希见文末台账。
 
 ---
 
@@ -21,7 +21,7 @@ packaging/                      # 暂存树，最终成为 .spmod 的 payload
     preview/placeholder_cover*.jpg  # 无封面时的占位图
     nebbia-strokes.json         #    雾笺笔顺数据（4.5 MB，上游构建产物）
     settings/settings-ui.js     # -> 注入的设置岛
-    settings/thumbs/*.jpg       #    17 张真实样式缩略图
+    settings/thumbs/*.jpg       #    20 张真实样式缩略图
     licenses/nebbia-strokes/    #    雾笺笔顺数据的 Arphic 许可证全文 + 修改声明
     _host/shim.js, overlay.js   #    内嵌进 exe 的脚本的审计副本
   native/                       # -> native/（插件 resolveHelper 也认 lib/）
@@ -51,20 +51,19 @@ packaging/                      # 暂存树，最终成为 .spmod 的 payload
 
 **不要**把 `packaging/tools/`、`packaging/out/`、`packaging/testdata/` 或任何报告打进 `.spmod`。
 
-当前 **v0.5.0** 的 payload（解压后）：
+当前 **v0.7.0** 的 payload（解压后）：
 
 | 区域 | 文件数 | 字节 |
 | --- | --- | --- |
-| `web/`（完整 Folia 产物 + 设置岛 + 2 份脚本审计副本） | 3,890 | 34,803,929 |
-| `native/`（exe 178,688 B + config + 3 个 dll） | 5 | 1,116,126 |
-| `licenses/` | 7 | 49,822 |
-| `classes/`（Gradle 构建的插件类与元数据） | 105 | 840,418 |
-| **合计** | **4,007** | **36,810,295**（压缩后 15,738,242 B） |
+| `web/`（完整 Folia 0.8.6 产物 + 设置岛 + 2 份脚本审计副本） | 3,976 | 38,655,273 |
+| `native/` | 5 | 1,180,126 |
+| `licenses/` | 7 | 50,657 |
+| `classes/`（Gradle 构建的插件类与元数据） | 124 | 1,082,129 |
+| **合计** | **4,112** | **40,968,185**（压缩后 17,290,175 B） |
 
-> 上游从 0.7.25 换到 0.7.26 后 `web/` 少了一个文件、总量略增：CSS 从 249,012 B 降到 227,655 B，
-> 而雾笺新增的水族箱 / 玻璃相关代码与素材更大。`classes/` 的字节随 Kotlin 源码微调而变
-> （版本号字符串也占字节）。压缩后 15,738,242 B 仍在 16 MB 硬门限内（`classes/` 比 v0.4.20 多 1 个文件、多 10,929 B，
-来自新增的 `FoliaUpdateNotice` 与 start-up 时序修复）。
+> v0.6.3 → v0.7.0：上游从 Folia 0.8.2 换到 0.8.6，新增调谐（独立 Pixi 引擎 + 像素字体子集）与米偌
+> 两个完整样式，暂存 `web/` 树增至 36.86 MB；`.spmod` 由 16,338,642 B 涨到 17,290,175 B
+> （15.58 → 16.49 MB）。两个体积门限因此从 32 / 16 MB 调到 40 / 18 MB（见 §4）。
 
 `web/` 必须是**完整**的 Folia 产物：Folia 按样式动态 `import()` 渲染器 chunk
 （`assets/VisualizerTempera-*.js` …），只拷冷启动闭包会让非默认样式黑屏
@@ -131,8 +130,12 @@ node packaging/tools/verify-layout.mjs   # 3. 干净解包上的布局验收（�
 
 | 门限 | 位置 | 数值 | 超限表现 |
 | --- | --- | --- | --- |
-| 暂存目录（未压缩） | `packaging/tools/size-report.mjs` | 32 MB | 只在报告里标 `OVER`，不中断 |
-| 用户下载的 `.spmod` | `packaging/tools/assemble-release.py` | 16 MB | **`exit 1`**，拒绝出包 |
+| 暂存目录（未压缩） | `packaging/tools/size-report.mjs` | 40 MB | 只在报告里标 `OVER`，不中断 |
+| 用户下载的 `.spmod` | `packaging/tools/assemble-release.py` | 18 MB | **`exit 1`**，拒绝出包 |
+
+> v0.7.0 起两个门限分别从 32 MB / 16 MB 调到 40 MB / 18 MB：Folia 0.8.6 新增调谐、米偌两个完整样式引擎，
+> 暂存树 38.04 MB、压缩后 `.spmod` 16.49 MB（v0.6.3 是 15.58 MB，已贴着旧 16 MB 上限）。增长来自上游真实内容，
+> 不是设置岛误引渲染器（那种回归一次约 +7 MB，仍会被门限抓住）。
 
 数字对不上先看 `size-report.json` 的 `biggest`，**别急着调大阈值**——设置岛误引整个渲染器注册表
 一次就能多出约 7 MB。
@@ -161,7 +164,7 @@ node packaging/tools/verify-layout.mjs   # 3. 干净解包上的布局验收（�
 5. 用 `assemble-release.py` 出包（§3），`licenses/` 必须留在包内。
 6. 在真实 SPW 安装里冒烟组装好的 `.spmod`：菜单 → 全屏、首次运行设置、ESC、切歌、暂停/跳转、
    「出现问题」能打开日志文件夹。
-7. 记录到 release notes：插件版本、宿主 exe 的 sha256、Folia 版本（当前 0.8.2）、
+7. 记录到 release notes：插件版本、宿主 exe 的 sha256、Folia 版本（当前 0.8.6）、
    WebView2 SDK/NuGet 版本（1.0.4314.35）与实测 Runtime 版本、设置岛构建。
 8. 三件资产上传（`.spmod` + `.spmod.json` + `SHA256SUMS.txt`）。**上传成功即闭环，不要再
    `gh release download` 回读复算 sha256** —— 那只是验证 GitHub 自己的存储，对发布物质量零信息，
@@ -240,7 +243,7 @@ Service Worker 已移除。唯一的外部依赖仍是机器的 WebView2 Runtime
 只保留**仍可下载**的版本，以及当前版本与已下架版本的行。早期版本（v0.1.0–v0.4.5）的 Release 已下线，
 其字节数与哈希见 Git 历史；`local only` 的版本从未上传，改动并入后续发布。
 
-**当前发布版本是 v0.6.3（正式版）。**
+**当前版本是 v0.7.0（预览版，GitHub Pre-release；内嵌 Folia 0.8.6，20 种样式）。Latest 仍为 v0.6.3。**
 
 | 版本 | `.spmod` 字节 | 条目 | sha256 | 发布状态 |
 | --- | --- | --- | --- | --- |
@@ -258,7 +261,8 @@ Service Worker 已移除。唯一的外部依赖仍是机器的 WebView2 Runtime
 | v0.5.4 | 15,849,338 | 4,018 | `be027e731ef338e118055cdc1465ab296f82b3295355993469687cc2e675c37b` | 2026-11-17 发布（修「装了没效果」的 5 个断点 + 穿透后按钮消失 + 面板开关点不动 + 大预览不适配模组） |
 | v0.6.0 | 16,274,963 | 4,030 | `65b7657e025f288c3cfb8f77146053df05a812cea0522565619ab877e1ad662e` | 2026-12-06 发布（上游 Folia 0.8.2 · 本地图片取色 · SPW 1.20 适配） |
 | v0.6.2 | 16,311,510 | 4,017 | `0c3c5d1bc8370ac4e17b5120a57a088997ff6122bd54bb9222600c7ce6011a18` | 2026-12-06 发布（模组设置面板 + 歌词样式记忆重写 + 重启保持样式） |
-| **v0.6.3** | **16,338,642** | **4,021** | `3248b45c1629ed7661644236e37d1424ac87e91ed18cfa3d02e6eb05789925dc` | **当前（2026-12-29 发布；5 秒空闲隐藏按钮 + 顶栏「Folia 模式」入口与配置开关 + README 重写）** |
+| v0.6.3 | 16,338,642 | 4,021 | `3248b45c1629ed7661644236e37d1424ac87e91ed18cfa3d02e6eb05789925dc` | 2026-12-29 发布（5 秒空闲隐藏按钮 + 顶栏「Folia 模式」入口与配置开关 + README 重写） |
+| **v0.7.0** | **17,290,175** | **4,112** | `6d77328792fdbca40497aa84ed2d526aa214f0da3890b8f2603b4f13a24d15ec` | **当前（2026-12-31 作为预览版 Pre-release 发布；上游 Folia 0.8.6 · 20 种样式 + 调谐/米偌 · 预备倒计时点 · 模组市场自动更新）** |
 
 台账里"缺行"的版本说明，免得读起来像缺页：
 
@@ -281,5 +285,5 @@ node packaging/tools/verify-layout.mjs  # 干净解包上的打包布局验收
 ```
 
 各版本的详细更新内容在 GitHub Releases（正文即 [`docs/release-notes-v0.4.18.md`](release-notes-v0.4.18.md)
-这类文件；当前版本对应 [`docs/release-notes-v0.6.3.md`](release-notes-v0.6.3.md)），
+这类文件；当前版本对应 [`docs/release-notes-v0.7.0.md`](release-notes-v0.7.0.md)），
 失败路径的技术细节在 `docs/lessons.md` 与 `docs/postmortem-v0.4.13.md`。

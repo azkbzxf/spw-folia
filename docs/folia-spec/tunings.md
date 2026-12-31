@@ -12,8 +12,11 @@
 
 ## 1. 样式 tuning 一览
 
-16 个样式有 `tuning.ts`（静止没有），**全部**遵循 `defineVisualizerTuning`，声明 `settingsKey`、
+20 个样式里 19 个有 `tuning.ts`（静止没有），**全部**遵循 `defineVisualizerTuning`，声明 `settingsKey`、
 `settingsSetterKey`、`settingsResetterKey`、`storage.key` 与 `defaults`：
+
+> 0.8.6 新增的 `tuneTuning` / `miroTuning` 默认值来自各自 `tuning.ts` 的 `defaults`（不是
+> `types.ts` 的 `DEFAULT_*_TUNING` 约定），`settings.ts` 以 `{ defaults as ... }` 引入。
 
 > 0.7.26 还给其中 15 个 tuning 声明了 `modKeys`（Folium mod 通过 `folium.visualizer.setTuning`
 > 读写时的字段白名单与取值守卫）。**本插件不渲染 mod、`folium` 桩是空 registry，这块用不到**，
@@ -21,12 +24,15 @@
 
 | 样式 | settingsKey | 设置面板 | 动感效果 |
 |------|-------------|----------|----------|
+| tune 调谐 | `tuneTuning` | `tune/TuneSettingsPanel.tsx` | `tune.actorBeat` 角色随拍 |
 | sonnet 商籁 | `sonnetTuning` | `sonnet/SonnetSettingsPanel.tsx` | `sonnet.lensTear` 推镜裂光 |
 | tempera 凝彩 | `temperaTuning` | `tempera/TemperaSettingsPanel.tsx` | `tempera.inkFlash` 墨染奥行 |
 | lumiere 绘光 | `lumiereTuning` | `lumiere/LumiereSettingsPanel.tsx` | — |
 | hanabi 花火 | `hanabiTuning` | `hanabi/HanabiSettingsPanel.tsx` | `hanabi.beatBursts`、`hanabi.beatPulse` |
 | machi 町景 | `machiTuning` | `machi/MachiSettingsPanel.tsx` | `machi.neonPulse`、`machi.drumRipple`、`machi.screenFlash` |
-| nebbia 雾笺 | `nebbiaTuning` | `nebbia/NebbiaSettingsPanel.tsx` | `nebbia.drizzleRide`（两段强度）、`nebbia.aquaBeat`（0.7.26 新增，四段） |
+| nebbia 雾笺 | `nebbiaTuning` | `nebbia/NebbiaSettingsPanel.tsx` | `nebbia.drizzleRide`（两段强度）、`nebbia.snowRide`（0.8.6 新增，两段）、`nebbia.aquaBeat`（四段） |
+| miro 米偌 | `miroTuning` | `miro/entry.tsx` 内联（本页 `styles.tsx` 照抄为 `MiroSettingsPanel`） | — |
+| metaphor 隐喻 | `metaphorTuning` | `metaphor/MetaphorSettingsPanel.tsx` | `metaphor.annihilation`（节拍，source: beats） |
 | classic 流光 | `classicTuning` | `settingsPanels.tsx` 的 `ClassicSettingsPanel` | — |
 | cadenza 心象 | `cadenzaTuning` | `cadenza/CadenzaSettingsPanel.tsx`（0.7.26 起，只有「渲染」一组） | — |
 | partita 云阶 | `partitaTuning` | `settingsPanels.tsx` 的 `PartitaSettingsPanel` | — |

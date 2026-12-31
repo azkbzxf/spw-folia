@@ -140,8 +140,9 @@ const requireStyleThumbs = (): Plugin => ({
  *  `--write` to append a style upstream just added, and `--check` (wired into the build below) to
  *  fail before a stale copy can ship. Don't hand-edit it out of step with the lockstep lists. */
 const STYLE_MODES = [
-    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'metaphor', 'classic', 'cadenza',
-    'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
+    'tune', 'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'miro', 'metaphor',
+    'classic', 'cadenza', 'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella',
+    'diorama', 'still',
 ];
 
 /**
@@ -284,11 +285,6 @@ const SETTINGS_SURGERY: SettingsSurgeryFile[] = [
                 replace: '',
             },
             {
-                what: 'global tab option',
-                find: "const SECTION_OPTIONS: VisPlaygroundEditSection[] = ['visualizer', 'background', 'common', 'subtitle', 'global'];",
-                replace: "const SECTION_OPTIONS: VisPlaygroundEditSection[] = ['visualizer', 'background', 'common', 'subtitle'];",
-            },
-            {
                 what: 'SmartBeatSettingsCard import',
                 find: /^import SmartBeatSettingsCard from '[^']*';\r?\n/m,
                 replace: '',
@@ -411,6 +407,19 @@ const SETTINGS_SURGERY: SettingsSurgeryFile[] = [
                 find: "import RandomPoolGroup from '../random/RandomPoolGroup';\n",
                 replace: "import RandomPoolGroup from '../random/RandomPoolGroup';\n"
                     + "import SpwLocalThemeGroup from '~/chrome/SpwLocalThemeGroup';\n",
+            },
+        ],
+    },
+    {
+        // 0.8.6: the tab list moved out of VisPlaygroundSettingsPanel into its own module. Same
+        // surgery on the same list, just at its new home: drop the 全局 tab (智能动感模式 card has
+        // no data source in this page; the card element itself is still removed in the panel above).
+        suffix: '/components/visualizer/window/visPlaygroundSections.ts',
+        edits: [
+            {
+                what: 'global tab option',
+                find: "export const VIS_PLAYGROUND_SECTIONS: VisPlaygroundEditSection[] = ['visualizer', 'background', 'common', 'subtitle', 'global'];",
+                replace: "export const VIS_PLAYGROUND_SECTIONS: VisPlaygroundEditSection[] = ['visualizer', 'background', 'common', 'subtitle'];",
             },
         ],
     },

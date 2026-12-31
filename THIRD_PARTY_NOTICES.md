@@ -17,12 +17,12 @@
 | | |
 | --- | --- |
 | 上游 | <https://github.com/chthollyphile/folia-major>（作者：chthollyphile） |
-| 版本 | **0.7.25**（tag `v0.7.25`） |
+| 版本 | **0.8.6**（tag `v0.8.6`，commit `770fe5c925249bd1ae43b91cf067cfd819c777ed`） |
 | 许可证 | **GNU AGPL-3.0** |
-| 在包内 | `web/**`（约 3,891 个文件） |
+| 在包内 | `web/**` |
 
-`web/` 是 Folia 0.7.25 的**生产构建产物**（OBS 浏览器源入口），原样分发：完整产物、
-17 种歌词样式、背景、辉光词、字幕/和声叠加、转场。与上游构建输出相比**只改了一个文件**：
+`web/` 是 Folia 0.8.6 的**生产构建产物**（OBS 浏览器源入口），原样分发：完整产物、
+20 种歌词样式、背景、辉光词、字幕/和声叠加、转场。与上游构建输出相比**只改了一个文件**：
 `index.html` 删掉了 service-worker 注册标签与 manifest 链接（因为插件不分发 service worker）。
 这个改动记录在包内的 `licenses/NOTICE.md`，并可由 `packaging/tools/stage-web.mjs` 复现。
 
@@ -47,6 +47,18 @@
 辅助笔画。按 APL §2(a)，该修改记录在数据文件自身的 `notice` 键与 `NOTICE.txt` 里。
 
 缺少这个文件时雾笺会退化为描摹字体骨架，歌词仍然有动画，其余样式不受影响。
+
+### 调谐（tune）的像素字体子集（Fusion Pixel Font）
+
+| | |
+| --- | --- |
+| 来源 | Folia 0.8.6 的 `public/assets/fusion-pixel-10px-*.fpx`（子集） |
+| 字体 | Fusion Pixel Font 10px，合并了 Ark Pixel、Galmuri、BoutiqueBitmap9x9 |
+| 许可证 | **SIL Open Font License 1.1**（四份 OFL 文本随包在 `web/licenses/tune/`） |
+| 在包内 | `web/assets/fusion-pixel-10px-*.fpx`、`web/licenses/tune/{fusion-pixel,ark-pixel,galmuri,boutique-bitmap-9x9}-OFL.txt` |
+
+这是「调谐」样式渲染像素歌词用的位图字体子集，由上游随构建产物一起分发；插件原样搬运，
+不改字体数据。其余样式使用用户系统字体，插件不随包分发任何商业字体。
 
 ### Microsoft Edge WebView2 SDK
 
@@ -92,7 +104,7 @@ twgl.js），它们没有进入分发的 bundle，但仍在依赖清单里。
 | Gradle wrapper、Node/pnpm/Python 工具链 | 各自许可证 | 只在构建时使用 |
 | Microsoft .NET Framework 4.8 | Microsoft EULA | 系统组件，宿主 exe 只链接不携带 |
 | Folia 的 AI/节拍模型权重（`beat_this` / `htdemucs`，约 133 MB） | Folia 的 AGPL 分发 | **不分发**；它们是 Folia 桌面应用的 Electron 主进程资源，不在 web 产物里 |
-| 字体 | — | **不随包带任何字体文件**；用系统字体栈，或用用户自己安装的字体 |
+| 字体 | — | 不随包带任何商业/系统字体文件；随包唯一的字体数据是上面 OFL-1.1 的调谐像素字体子集，其余用系统字体栈或用户自己安装的字体 |
 
 ---
 

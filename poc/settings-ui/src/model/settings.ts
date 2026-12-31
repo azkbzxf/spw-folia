@@ -39,6 +39,9 @@ import {
  * owned here, handed to the reused panels through the store stub, published materialised into each
  * style's tuning (`publisher/config.ts`) and mirrored into Folia's localStorage key. */
 import { DEFAULT_LYRIC_RENDER_QUALITY, normalizeLyricRenderQuality } from '@/utils/lyricRenderQuality';
+/* 0.8.6: 智能动感模式从布尔开关改成三态 `mode`（off / cached / on），上游把补丁归并和旧形状
+ * 迁移收在 `smartBeatSettings.ts`；这里直接复用，避免再写一份会与上游分叉的归并规则。 */
+import { resolveSmartBeatSettings, type SmartBeatPatch } from '@/services/beatFx/smartBeatSettings';
 import { getStyleTransparencyCompat } from './transparencyCompat';
 import { mergeTuningMap } from './mergeTuning';
 import { systemPrefersLight } from './theme';
@@ -60,8 +63,14 @@ import { DEFAULT_MACHI_TUNING } from '@/components/visualizer/machi/types';
 import { normalizeMachiTuning } from '@/components/visualizer/machi/machiTuning';
 import { DEFAULT_NEBBIA_TUNING } from '@/components/visualizer/nebbia/types';
 import { DEFAULT_METAPHOR_TUNING } from '@/components/visualizer/metaphor/types';
+/* 0.8.6 新增调谐与米偌：两者的默认值与上游 `tuning.ts` 的 `defaults` 同名导出，没有走
+ * `src/types.ts` 的 `DEFAULT_*_TUNING` 约定。 */
+import { defaults as tuneDefaults } from '@/components/visualizer/tune/tuning';
+import { defaults as miroDefaults } from '@/components/visualizer/miro/tuning';
 
 export type StyleMode =
+    /** 0.8.6 调谐: order 5, ahead of every other style on Folia's shelf. */
+    | 'tune'
     | 'sonnet'
     | 'tempera'
     | 'lumiere'
@@ -73,6 +82,8 @@ export type StyleMode =
     | 'nebbia'
     /** 0.7.29 隐喻: order 29.5, ink metaballs + halftone screen, hard-cut camera shots per sung word. */
     | 'metaphor'
+    /** 0.8.6 米偌: order 29.25, handwritten lyrics over flowing paper lines. */
+    | 'miro'
     | 'classic'
     | 'cadenza'
     | 'partita'
@@ -133,6 +144,7 @@ export const normalizeFontColorMode = (value: unknown): FontColorMode =>
 
 /** Each style's tuning defaults, imported from Folia so its own panel shows Folia's values. */
 export const STYLE_TUNING_DEFAULTS: Record<StyleMode, Record<string, unknown>> = {
+    tune: { ...tuneDefaults },
     sonnet: { ...DEFAULT_SONNET_TUNING },
     tempera: { ...DEFAULT_TEMPERA_TUNING },
     lumiere: { ...DEFAULT_LUMIERE_TUNING },
@@ -140,6 +152,7 @@ export const STYLE_TUNING_DEFAULTS: Record<StyleMode, Record<string, unknown>> =
     machi: { ...DEFAULT_MACHI_TUNING },
     nebbia: { ...DEFAULT_NEBBIA_TUNING },
     metaphor: { ...DEFAULT_METAPHOR_TUNING },
+    miro: { ...miroDefaults },
     classic: { ...DEFAULT_CLASSIC_TUNING },
     cadenza: { ...DEFAULT_CADENZA_TUNING },
     partita: { ...DEFAULT_PARTITA_TUNING },
@@ -155,6 +168,7 @@ export const STYLE_TUNING_DEFAULTS: Record<StyleMode, Record<string, unknown>> =
 
 /** Folia's settings keys for each style's tuning: `settings.<key>` is what a style's panel sees. */
 export const STYLE_TUNING_KEYS: Record<StyleMode, string> = {
+    tune: 'tuneTuning',
     sonnet: 'sonnetTuning',
     tempera: 'temperaTuning',
     lumiere: 'lumiereTuning',
@@ -162,6 +176,7 @@ export const STYLE_TUNING_KEYS: Record<StyleMode, string> = {
     machi: 'machiTuning',
     nebbia: 'nebbiaTuning',
     metaphor: 'metaphorTuning',
+    miro: 'miroTuning',
     classic: 'classicTuning',
     cadenza: 'cadenzaTuning',
     partita: 'partitaTuning',
@@ -191,7 +206,7 @@ export const BACKGROUND_TUNING_DEFAULTS: Record<'monet' | 'nomand' | 'latent' | 
  *  `BUILTIN_VISUALIZER_MODES` 必须一一对应且同序** —— 不同步的后果是打开设置页白屏
  *  （`styles.tsx` 模块加载期就 throw），见 `model/modStyles.ts` 文件头。 */
 export const STYLE_MODE_SHELF_ORDER: StyleMode[] = [
-    'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'metaphor', 'classic', 'cadenza',
+    'tune', 'sonnet', 'tempera', 'lumiere', 'hanabi', 'machi', 'nebbia', 'miro', 'metaphor', 'classic', 'cadenza',
     'partita', 'fume', 'tilt', 'claddagh', 'monet', 'pendolo', 'cappella', 'diorama', 'still',
 ];
 
@@ -353,11 +368,6 @@ export const DEFAULT_COMMON_BACKGROUND: CommonBackgroundSettings = {
     disableGeometricBackground: false,
 };
 
-interface BeatEffectPatch {
-    on?: boolean;
-    strength?: number;
-}
-
 interface SettingsState {
     activeSection: SettingsSection;
     setActiveSection: (section: SettingsSection) => void;
@@ -412,7 +422,7 @@ interface SettingsState {
     setTransparentFontColorMode: (mode: FontColorMode) => void;
 
     smartBeat: SmartBeatSettings;
-    handleSetSmartBeat: (patch: { enabled?: boolean; effects?: Record<string, BeatEffectPatch> }) => void;
+    handleSetSmartBeat: (patch: SmartBeatPatch) => void;
 
     styleTunings: Record<StyleMode, Record<string, unknown>>;
     setStyleTuning: (mode: StyleMode, patch: Record<string, unknown>) => void;
@@ -603,21 +613,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     // The reference window (screenshot 1) has 智能动感模式 on, so the injected window starts the same
     // way. Folia's own stored default is `false` (src/types.ts DEFAULT_SMART_BEAT_SETTINGS); this is a
     // deliberate presentation choice, documented in docs/settings-ui-impl.md.
-    smartBeat: { enabled: true, effects: {} } as SmartBeatSettings,
+    // 0.8.6: 智能动感模式改为 `{mode, effects}`；保留「参考窗口默认开启」这条既有展示选择。
+    smartBeat: { mode: 'on', effects: {} },
     handleSetSmartBeat: patch =>
-        set(state => {
-            const next: SmartBeatSettings = {
-                enabled: patch.enabled ?? state.smartBeat.enabled,
-                effects: { ...state.smartBeat.effects },
-            };
-            if (patch.effects) {
-                for (const [id, effectPatch] of Object.entries(patch.effects)) {
-                    const current = next.effects[id] ?? { on: true, strength: 1 };
-                    next.effects[id] = { on: effectPatch.on ?? current.on, strength: effectPatch.strength ?? current.strength };
-                }
-            }
-            return { smartBeat: next };
-        }),
+        set(state => ({ smartBeat: resolveSmartBeatSettings(patch, state.smartBeat) })),
 
     styleTunings: JSON.parse(JSON.stringify(STYLE_TUNING_DEFAULTS)),
     setStyleTuning: (mode, patch) =>
@@ -984,7 +983,9 @@ export const applySnapshot = (snapshot: Partial<SettingsSnapshot> | null | undef
             randomVisualizerModes: snapshot.randomVisualizerModes === undefined
                 ? state.randomVisualizerModes
                 : normalizeRandomModes(snapshot.randomVisualizerModes),
-            smartBeat: clean(snapshot.smartBeat, state.smartBeat),
+            // 0.8.6: 旧树里是 `{enabled:boolean, effects}`；`resolveSmartBeatSettings` 负责把 `enabled`
+            // 迁移成 `mode`（true → on），并逐项 clamp，缺失字段沿用当前值。
+            smartBeat: resolveSmartBeatSettings(snapshot.smartBeat as SmartBeatPatch | undefined, state.smartBeat),
             // v0.4.17 (issue #18 item 1): DEFAULTS FIRST, persisted values on top — never a whole-object
             // replacement. Folia's `defineVisualizerTuning.apply` does not run the style's own
             // `resolve()`, so a tuning key missing from the bag we publish reaches the renderer as

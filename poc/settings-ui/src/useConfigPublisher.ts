@@ -82,8 +82,8 @@ const toPublisherLyrics = (payload: unknown): PublisherLyricLine[] | null => {
                 startMs: line.startMs,
                 endMs: line.endMs,
                 main: line.main,
-                ...(typeof (line as { sub?: unknown }).sub === 'string' ? { sub: (line as { sub: string }).sub } : {}),
-                ...(typeof (line as { id?: unknown }).id === 'string' ? { id: (line as { id: string }).id } : {}),
+                ...(typeof (line as unknown as { sub?: unknown }).sub === 'string' ? { sub: (line as unknown as { sub: string }).sub } : {}),
+                ...(typeof (line as unknown as { id?: unknown }).id === 'string' ? { id: (line as unknown as { id: string }).id } : {}),
                 ...(words ? { words } : {}),
             });
             continue;

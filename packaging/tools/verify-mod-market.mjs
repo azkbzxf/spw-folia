@@ -30,7 +30,7 @@
 // Usage: node packaging/tools/verify-mod-market.mjs [--verbose]
 // Exit 0 = PASS, 1 = FAIL, 2 = prerequisites missing.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -143,6 +143,35 @@ function checkStatics() {
     record('the market host is written in exactly one place',
         withHost.length <= 1,
         withHost.length === 0 ? 'not referenced at all' : withHost.map((f) => f.replace(ROOT, '')).join(','));
+}
+
+// ------------------------------------------------------------------ E. pure logic ----
+
+/**
+ * E. 自动更新的纯决策逻辑（`poc/settings-ui/scripts/check-mod-update.mjs`）。
+ *
+ * 不需要浏览器、网络、宿主 exe 或已 staging 的 bundle：Node 24 直接执行产品 TS 模块
+ * （`modVersions.ts` / `modUpdates.ts` / `modCatalog.ts`，原生类型剥离）。
+ * 钉住自动更新最容易静默回退的规则：版本严格大于才算更新、乱版本/缺版本不更新、缺 sha256 不更新、
+ * Folia 区间明确不兼容或内嵌版本未知时只给手动更新、已试过的 mod+version+sha 不自动重试、
+ * 以及「已安装模组更新时进度不能被已装清单清理掉」这条会直接吃掉进度条的规则。
+ */
+function checkAutoUpdateLogic() {
+    const script = join(ROOT, 'poc', 'settings-ui', 'scripts', 'check-mod-update.mjs');
+    if (!existsSync(script)) {
+        record('E. auto-update pure logic (check-mod-update.mjs)', false, `missing ${script}`);
+        return;
+    }
+    const run = spawnSync(process.execPath, [script], { encoding: 'utf8', windowsHide: true });
+    const output = `${run.stdout || ''}${run.stderr || ''}`.trim();
+    if (run.error) {
+        record('E. auto-update pure logic (check-mod-update.mjs)', false, String(run.error));
+        return;
+    }
+    const lines = output.split(/\r?\n/).filter(Boolean);
+    const summary = lines.find((line) => /^(PASS|FAIL)\s+mod auto-update/.test(line)) || lines[lines.length - 1] || `exit ${run.status}`;
+    record('E. auto-update pure logic (check-mod-update.mjs)', run.status === 0, summary);
+    if (run.status !== 0) console.log(output);
 }
 
 // ------------------------------------------------------------------ B + C. host ----
@@ -793,6 +822,7 @@ const main = async () => {
     mkdirSync(OUT, { recursive: true });
     const manifest = checkModHostManifest();
     checkStatics();
+    checkAutoUpdateLogic();
     await checkHost(manifest);
     await checkMarketWindow();
 
@@ -806,5 +836,3 @@ const main = async () => {
 };
 
 await main();
-
-

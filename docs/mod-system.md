@@ -48,6 +48,10 @@ Folia 的模组不是插件，是**一段 ESM 文件**（`client.mjs`），导�
                                   上游 appendVisualizerEntry → 货架可选 'mod:<id>:<viz>'
 ```
 
+**安装与自动更新共用这一条通道**：自动更新只是页面在「已安装模组 + 市场有严格更新的版本 + 校验信息齐全 +
+与内嵌 Folia 不冲突」时自己发起同一个 `install` 动作，结果同样由插件重推 `mods`/`settings` 回流（见 §5.7）。
+协议没有新增字段：仍然只有既有的 `modAction` 与 `modProgress`（`actionId`/`modId` 原样回来）。
+
 **单写者铁律**：
 
 - 模组目录、清单、启用开关 —— **只有插件**（JVM 才有文件系统；WebView2 里只有虚拟主机）。
@@ -333,12 +337,100 @@ visualizer 真的注册了），失效就收回内置目标并写回设置树。
   必须重新过 `parseModCatalog`；`offline` 只在手上什么都没有时才成为状态，有缓存时它只是 `reason`
   —— 断网打开市场应该看到「缓存 + 离线提示」，而不是清单突然变空。
 
+### 5.7 已安装模组的自动更新
+
+用户要求：市场里有更新版本的已装模组应自动升级。实现全部在**页面侧**；插件侧不改 ——
+`FoliaModStore.install` 本来就核对 SHA-256、解包到暂存目录、原子替换 `<mods>/<id>/`，并借
+`mod-system.json` 的 `known`/`enabled` 保留用户显式设置的禁用状态（首次出现的 id 默认启用）。
+
+**纯决策模块**（`poc/settings-ui/src/chrome/mods/`）：
+
+| 文件 | 职责 |
+|---|---|
+| `modVersions.ts` | 版本号与 `folia` 区间的纯函数（无运行时 import）。`compareModVersions` 与上游 `src/mods/market/marketModel.ts` 的 `compareModVersions` 同语义：只认开头 `x.y.z` 三段十进制数字（后缀忽略），认不出的排在能解析的下面，相等为 0。`modCatalog.ts` 的 `isFoliaCompatible` / `satisfiesFoliaRange` 改为调用它并保留原导出。 |
+| `modUpdates.ts` | `resolveModUpdate(installed, entry, embedded)`：有无更新 + 能否自动更新；`planAutoModUpdates(installed, entries, embedded, attempted)`：本轮自动发起的候选；`updateTargetKey(entry)`：会话去重键 `id@version#sha256`；`isUpdateApplied(installedVersion, target)`：更新成功判据；`shouldKeepProgress(modId, installedIds, updatingIds)`：已装清单变化时进度是否保留；`IdLookup`。 |
+
+判定规则（改之前先读 `modUpdates.ts` 文件头）：
+
+- 只考虑 `isSupportedCategory` 过滤后的 `supported` 条目（与安装入口、卡片渲染同一份可见范围），按 id 与注入的
+  `mods` 匹配。手工导入、市场里没有同 id 条目、版本不可比的已装模组不进任何更新流程。
+- `entry.canInstall === true` 且 `downloadUrl` / `downloadSha256` / `downloadFileName` 齐全（`modUpdates.ts` 再防御性
+  检查一遍）。缺校验值永远不是候选 —— 与「没有 SHA-256 就不给安装按钮」同一条纪律。
+- 两边版本都必须能被 `/^(\d+)\.(\d+)\.(\d+)/` 解析，且 `compareModVersions(entry.version, installed.version) > 0`
+  （严格更新，相等/更旧不动）。**缺失/乱版本不更新**：上游 compare 会把不可解析的排在最底，直接套用会让
+  `installed='unknown'` 对上任意可解析市场版本都成为「更新」并被自动替换，所以这里额外要求两边可解析。
+- **兼容性是「自动」与否的门槛，不是「候选」的门槛**：
+  - `folia` 区间明确拒绝内嵌版本（`isFoliaRangeCompatible === false`）→ `auto=false, manualReason='incompatible'`；
+  - 声明了区间但内嵌版本为 `null`/不可解析（`=== null`）→ `auto=false, manualReason='unknown-host'`；
+  - 没声明区间、或区间接受内嵌版本 → `auto=true`。
+
+  理由：手动安装对不兼容条目只是提示、不拦截（用户点了才装）；自动更新没有逐次确认，不能把一个当前能用的
+  旧版静默换成一个声明不支持本体内嵌版本的版本。同时保留与手动安装一致的口径 —— 不兼容候选仍给**手动**
+  「更新」按钮与原有「模组未跟进新版本」提示，由用户决定。市场小窗首帧的磁盘缓存可能比 `/mod-host.json`
+  先到：面板用 `embeddedResolved` 把自动更新压到内嵌版本有结论（读到，或确认读不到）之后才跑，避免把 ranged
+  条目误判成可自动更新。
+
+**面板侧（`ModMarketPanel.tsx`）的触发与在途动作**：
+
+- 自动更新 effect 的依赖：`open`、`embeddedResolved`、`catalogState.catalog`（缓存命中/每次刷新回来都是新对象）、
+  `mods`、`supported`、`embeddedFolia`、`pending`。`useModCatalog(open)` 只在市场打开时取数（无后台轮询）；
+  缓存首帧即 ready 时，打开面板就会跑一轮。岛内模态与独立市场小窗是同一个组件、同一段逻辑。
+- `activeActions: Map<actionId, ActiveModAction>` 取代旧的单一 `pendingActionId`：自动更新可以同时派发多个，
+  也允许用户另点安装/批量安装；`modProgress` 按 `payload.actionId` 认领（老插件不带 `actionId` 时退回按 `modId`
+  认领当前在途动作）。`pending` 从 `string | null` 变成 `Record<modId, 'install' | 'update'>`：已装行的忙碌态
+  就是「更新中」，收尾后的进度清理只走 `resolveAction`。
+- **`done` 不是成功信号**：`FoliaPlugin.reportInstall` 成功与失败都发 `done`，而且先于 `pushMods` 到达。收到 `done`
+  只进入「等清单确认」窗口（`SETTLE_TIMEOUT_MS = 6 s`）；成功判据是插件重推 `mods`/`settings` 之后：
+  全新安装 → 已装清单出现该 id；更新 → `isUpdateApplied(installed.version, action.targetVersion)`（两边可解析且
+  已装版本 >= 目标版本）。到点仍没追上按失败收尾。
+- **进度条修复（关键，别改回去）**：旧 effect 只要 `installedById.has(modId)` 就删 `progress`、清 `pending`。
+  对更新这是立即生效的 —— 模组本来就在已装清单里，进度一到就被抹掉，界面永远看不到更新进度。现在进度与忙碌态
+  统一由 `resolveAction` 收尾；已装清单变化时按 `shouldKeepProgress(modId, installedById, updatingIds)` 决定保留：
+  「尚未安装（全新安装进行中）」保留，「更新在途」保留，其余（残留）才清。全新安装仍以「清单出现 id」收尾。
+- **失败 / 超时**：每个动作有兜底计时器（`ACTION_TIMEOUT_MS = 90 s`，每次进度都续期）。插件 `modActions` 是串行
+  worker，一批自动更新里排在后面的动作会等前面的做完且收不到进度：到点时若还有别的动作比本动作 `lastActivity`
+  更晚，则再等一个窗口而不是把排队误判成失败（一批都卡死时最晚有动静的先退出，其余随后逐个到点，不会无限互等）。
+  失败后把 `{targetKey, version}` 记进 `updateFailures[modId]`，行上出现「更新失败」徽章 +「重试更新」按钮
+  （详情页有说明和主按钮），`showNotice` 给非阻塞提示；具体错误原因仍在插件日志。
+- **不循环**：`attemptedUpdates: Set<targetKey>` 是页面会话级 ref。`onInstall(entry, 'update', …)` 无论自动还是手动
+  都先把目标键加入；`planAutoModUpdates` 跳过。自动 effect 重入（刷新、重开面板、StrictMode 重放）不会对同一目标
+  重发；面板关掉再开不清除（同一次页面会话）。catalog 后来给出**不同**目标（新版本号或新 sha256）才重新允许自动尝试。
+  手动「重试更新」是显式 `onInstall` 调用，不查这个集合。`wasOpen` ref 把开面板重置限定在 false→true 跳变，
+  避免 StrictMode 的 effect 重放清掉刚派发的在途动作。
+- **手动出口**：已装行与详情页在候选存在、且不在更新中时显示「更新 / 重试更新」按钮，走同一个
+  `onInstall(entry, 'update')`；`updateFailures` 只对 `targetKey` 相同的候选显示，已装版本追上或 catalog 换目标
+  后自然失效（已装清单 effect 会顺手剪掉）。
+- **跨窗口**：岛内模态与独立市场小窗是两个进程/页面，各有自己的会话去重。两个都开着时可能各自发起同一次更新；
+  插件 `modActions` 串行 worker + `FoliaModStore.install` 的原子替换保证第二次只是再替换成同一版本，不会损坏，
+  但不做跨进程锁。
+
+**UI 锚点（探针/门禁可用）**：
+
+| 属性 | 位置 | 含义 |
+|---|---|---|
+| `data-spw-market-update-count` | 面板根（`[data-spw-mod-market]`） | 当前可更新候选数 |
+| `data-spw-market-update-available` / `data-spw-market-update-version` | 行根、详情根 | 是否有更新候选 / 目标版本 |
+| `data-spw-market-updating` | 行根、详情根 | 该行/详情是否在更新中（`true`/`false`） |
+| `data-spw-market-update-failed` | 行根、详情根 | 是否处于「上次更新失败」 |
+| `data-spw-market-update-progress` / `data-spw-market-update-percent` | 行/详情的「更新中 n%」元素 | 进度指示（分母未知时不带 percent） |
+| `data-spw-market-update-button` / `data-spw-market-update-retry` | 已装行的手动更新按钮 | 手动/重试入口（没有 `data-spw-market-install`，不干扰旧门禁） |
+| `data-spw-market-update-badge` / `-update-target` / `data-spw-market-update-failed-badge` | 行内徽章与 `→ v新版本` | 可更新 / 更新失败标记 |
+| `data-spw-market-update-note` / `data-spw-market-update-note-kind` | 详情页按钮旁说明 | `auto` / `failed` / `incompatible` / `unknown-host` |
+
+现有 `data-spw-market-install`（未安装条目的安装按钮）、`data-spw-market-incompatible`、`data-spw-market-outdated-note`、
+`data-spw-market-installed-mark` 等属性保持不变；`verify-mod-market.mjs` 的 C5/C6 断言不受影响（市场窗口没有已装
+模组时，候选数为 0，未装卡片仍是原样的安装按钮；详情页照旧有「安装」按钮与不兼容提示）。
+
+文案键加在 `poc/settings-ui/src/i18n.ts` 的 `options.modMarket*` 段（zh-CN 与 en 两份）：`modMarketUpdateAvailable`、
+`modMarketUpdate`、`modMarketUpdateRetry`、`modMarketUpdating(Percent)`、`modMarketUpdateFailed`、
+`modMarketUpdateNoteAuto/Failed/Incompatible/UnknownHost`、`modMarketAutoUpdateStarted/AutoUpdated/AutoUpdateFailed` 等。
+
 ## 6. 打包
 
 `packaging/tools/stage-web.mjs` 在 staging 时生成 `mod-host.json`：
 
 ```json
-{ "format": "spw-folia-mod-host", "version": 1, "folia": "0.7.26",
+{ "format": "spw-folia-mod-host", "version": 1, "folia": "0.8.6",
   "api": "assets/api-XXXXXXXX.js", "deprecated": "assets/deprecated-XXXXXXXX.js" }
 ```
 
@@ -367,6 +459,12 @@ visualizer 真的注册了），失效就收回内置目标并写回设置树。
   `LivePreview.tsx` 的信封发 `settings` 消息，断言**子帧自己的** `__SPW_FOLIA_MOD_VISUALIZERS__`
   里出现 `mod:` 模式。这条只能用真 iframe 测 —— 失败形态是 Folia 渲染器内部的静默回落，静态检查
   看不到。
+- **E. 自动更新纯逻辑**（纯 Node，不需要浏览器/网络/宿主 exe/staged bundle）：`verify-mod-market.mjs` 以子进程调用
+  `poc/settings-ui/scripts/check-mod-update.mjs`，直接执行 `modVersions.ts` / `modUpdates.ts` / `modCatalog.ts`
+  （Node 24 原生类型剥离 + 一个只给相对导入补 `.ts` 后缀的 `registerHooks`；没有复制规则）。断言版本比较
+  （含不可解析排序与 x.y.z 前缀）、严格更新、校验信息门槛、兼容性策略（不兼容 / 未知内嵌版本只手动）、
+  会话去重、`isUpdateApplied`、`shouldKeepProgress`（更新已装模组时进度必须保留）以及真实 catalog 解析形状。
+  单独运行：`node poc/settings-ui/scripts/check-mod-update.mjs`（`--verbose` 列出每条断言）。
 
 ## 8. 已知边界（v1）
 

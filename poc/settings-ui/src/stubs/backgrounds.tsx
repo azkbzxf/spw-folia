@@ -72,7 +72,7 @@ const useCustomBackgroundActions = () => {
     /* 当前编辑哪一档：与 SpwCustomBackgroundScope（surgery 插进卡片的那一行）共享同一个 localStorage 键。 */
     const [scope, setScope] = useState<BackgroundScope>(() => readActiveScope());
     useEffect(() => subscribeActiveScope(setScope), []);
-    const [image, setImage] = useState<{ name: string; url: string } | null>(null);
+    const [image, setImage] = useState<{ id: string; name: string; url: string } | null>(null);
     const [loading, setLoading] = useState(true);
 
     /** 当前这一档绑定的目标 id（全局档是 null）。 */
@@ -91,7 +91,7 @@ const useCustomBackgroundActions = () => {
         setLoading(true);
         void readCustomBackground(nextScope, nextTarget).then(stored => {
             if (seq !== requestSeq.current) return;
-            setImage(stored === null ? null : { name: stored.name, url: stored.url });
+            setImage(stored === null ? null : { id: 'spw-custom-background', name: stored.name, url: stored.url });
             setLoading(false);
         });
     }, []);
@@ -109,7 +109,7 @@ const useCustomBackgroundActions = () => {
         const result = await saveCustomBackground(file, scope, target);
         if (result.ok) {
             const stored = await readCustomBackground(scope, target);
-            setImage(stored === null ? null : { name: stored.name, url: stored.url });
+            setImage(stored === null ? null : { id: 'spw-custom-background', name: stored.name, url: stored.url });
         }
         setLoading(false);
         return result;

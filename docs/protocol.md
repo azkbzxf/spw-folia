@@ -331,7 +331,7 @@ unknown 绝不表述成「缺失」。
 生成 `<out>/mod-host.json`：
 
 ```json
-{ "format": "spw-folia-mod-host", "version": 1, "folia": "0.7.26",
+{ "format": "spw-folia-mod-host", "version": 1, "folia": "0.8.6",
   "api": "assets/api-XXXXXXXX.js",
   "deprecated": "assets/deprecated-XXXXXXXX.js",
   "assets": "assets/",

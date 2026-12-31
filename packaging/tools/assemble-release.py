@@ -130,10 +130,12 @@ def main() -> int:
 
     data = target.read_bytes()
     sha = hashlib.sha256(data).hexdigest()
-    # The budget that protects users: this is the file they download. 16 MB is ~11.89 MB (v0.4.7)
-    # plus ~35% headroom — loose enough for normal growth, tight enough that a P4-8-style
+    # The budget that protects users: this is the file they download. It was 16 MB from v0.4.x
+    # (~11.89 MB + ~35% headroom) and v0.6.3 already sat at 15.58 MB. Folia 0.8.6 adds two full
+    # style engines (tune, miro) and updated renderer chunks: +0.91 MB compressed -> 16.49 MB.
+    # Raise to 18 MB for that real upstream growth; still tight enough that a P4-8-style
     # regression (+7 MB) trips it. The staging tripwire in size-report.mjs guards the other side.
-    SHIPPED_BUDGET_MB = 16
+    SHIPPED_BUDGET_MB = 18
     shipped_mb = len(data) / (1024 * 1024)
     over_budget = shipped_mb > SHIPPED_BUDGET_MB
     meta = {
